@@ -6,6 +6,7 @@ LangGraph ``interrupt`` and only produces a handoff payload after the user
 explicitly confirms. The Agent itself never creates an after-sales request;
 that remains an idempotent Java commerce operation driven by the BFF.
 """
+import logging
 import re
 from typing import List, Literal, Optional
 
@@ -21,6 +22,7 @@ from app.core.agent_context import commerce_access_token, trace_id
 from app.core.config import settings
 from app.core.database import async_session_maker
 from app.graph.safety import logistics_projection, order_projection, redact_pii
+from app.graph.order_reply import order_detail_reply, order_summary, reference_digest, requested_reference
 from app.graph.state import AgentState
 from app.models.knowledge import KnowledgeChunk
 from app.services.commerce_client import CommerceAPIError, CommerceClient
@@ -58,7 +60,8 @@ class QwenEmbeddings(Embeddings):
 
 
 embedding_model = QwenEmbeddings(
-    settings.OPENAI_BASE_URL, settings.OPENAI_API_KEY,
+    settings.EMBEDDING_BASE_URL or settings.OPENAI_BASE_URL,
+    settings.EMBEDDING_API_KEY or settings.OPENAI_API_KEY,
     settings.EMBEDDING_MODEL, settings.EMBEDDING_DIM,
 )
 llm = ChatOpenAI(
@@ -142,7 +145,12 @@ def extract_reason(question: str) -> str:
 
 async def retrieve(state: AgentState) -> dict:
     """Retrieve policy context with source, version, and chunk citations."""
-    query_vector = await embedding_model.aembed_query(redact_pii(state["question"]))
+    try:
+        query_vector = await embedding_model.aembed_query(redact_pii(state["question"]))
+    except httpx.HTTPError as exc:
+        logging.getLogger(__name__).warning("Policy embedding lookup failed (%s, HTTP %s)",
+                                            type(exc).__name__, getattr(getattr(exc, "response", None), "status_code", None))
+        return {"context": [], "answer": "暂时无法检索商城政策。您可以转人工客服核实退换货或配送规则。"}
     async with async_session_maker() as session:
         distance = KnowledgeChunk.embedding.cosine_distance(query_vector).label("distance")  # type: ignore
         rows = (await session.exec(
@@ -292,6 +300,11 @@ def _tool_citations(state: AgentState) -> list[str]:
 
 
 async def intent_router(state: AgentState) -> dict:
+    if (re.fullmatch(r"(?:帮我|请)?(?:查询|查一下|查看|查)(?:我的)?订单[。？?！!\s]*", state["question"].strip())
+            or (state.get("order_reference_digest") and
+                re.fullmatch(r"(?:订单(?:号)?[：:\s]*)?(?:SN\d+|\[ID_REDACTED\]|\[PAYMENT_REDACTED\]|\d+)[。\s]*",
+                             state["question"].strip(), re.I))):
+        return {"intent": "ORDER"}
     classifier = llm.with_structured_output(IntentDecision)
     try:
         decision = await classifier.ainvoke([
@@ -302,36 +315,72 @@ async def intent_router(state: AgentState) -> dict:
             )),
             HumanMessage(content=redact_pii(state["question"])),
         ])
-        return {"intent": IntentDecision.model_validate(decision).intent}
+        intent = IntentDecision.model_validate(decision).intent
+        page_context = state.get("page_context") or {}
+        if intent == "OTHER" and page_context.get("kind") == "product":
+            intent = "GUIDE"
+        elif intent == "OTHER" and page_context.get("kind") == "order":
+            intent = "ORDER"
+        return {"intent": intent}
     except Exception:
         # Fail closed: never infer an unsafe write intent from malformed output.
+        page_context = state.get("page_context") or {}
+        if page_context.get("kind") == "product":
+            return {"intent": "GUIDE"}
+        if page_context.get("kind") == "order":
+            return {"intent": "ORDER"}
         return {"intent": "OTHER"}
 
 
 async def query_order(state: AgentState) -> dict:
-    order_ref = re.search(r"SN\d+", state["question"].upper())
-    commerce = _commerce_client()
-    try:
-        orders = await commerce.get_orders()
-    except CommerceAPIError as exc:
-        return {"order_data": None, "context": [str(exc)]}
-    order = next((item for item in orders if not order_ref or item.get("orderSn") == order_ref.group()), None)
-    if not order:
-        return {"order_data": None, "context": ["No matching order was returned by commerce."]}
-    projected_order = order_projection(order)
+    page_context = state.get("page_context") or {}
+    reference = state.get("order_reference_digest") or requested_reference(state["question"])
+    tracking = _requests_logistics(state["question"])
     detail_loaded = False
-    if isinstance(order.get("id"), int):
-        try:
-            projected_order = order_projection(await commerce.get_order(order["id"]))
+    sources = []
+    try:
+        commerce = _commerce_client()
+        if page_context.get("kind") == "order" and not reference:
+            order = await commerce.get_order(page_context["order_id"])
             detail_loaded = True
-        except CommerceAPIError:
-            # The list projection remains a safe fallback if an owned detail
-            # lookup is temporarily unavailable.
-            detail_loaded = False
+        else:
+            orders = await commerce.get_orders()
+            sources.append("get_user_orders")
+            if reference:
+                page = 1
+                while True:
+                    order = next((row for row in orders if reference_digest(str(row.get("orderSn"))) == reference), None)
+                    if order or len(orders) < 50:
+                        break
+                    page += 1
+                    orders = await commerce.get_orders(page_num=page)
+                if not order:
+                    return {"answer": "在您的账户中没有查到这个订单号，请核对后再试。"}
+            elif not orders:
+                return {"answer": "您的账户目前没有订单。"}
+            elif len(orders) > 1 and not re.search(r"最新|最近一[笔单个]|最后一[笔单个]|latest|most recent", state["question"], re.I):
+                recent = orders[:3]
+                summaries = [order_summary(order_projection(row), compact=True) for row in recent]
+                return {"order_sources": sources, "answer": f"为您查到最近 {len(recent)} 笔订单：\n\n" + "\n\n".join(summaries)
+                        + "\n\n发送其中一个订单号，可以查看这笔订单的详情。"}
+            else:
+                order = orders[0]
+            if isinstance(order.get("id"), int):
+                try:
+                    order = await commerce.get_order(order["id"])
+                    detail_loaded = True
+                except CommerceAPIError:
+                    pass  # The member's order list still provides a summary.
+    except CommerceAPIError:
+        return {"answer": "暂时无法读取您的订单，请稍后再试或在「我的订单」中查看。"}
+    projected_order = order_projection(order)
+    if detail_loaded:
+        sources.append("get_order_detail")
     logistics = None
-    if _requests_logistics(state["question"]) and isinstance(order.get("id"), int):
+    if tracking and isinstance(order.get("id"), int):
         try:
             logistics = logistics_projection(await commerce.get_logistics(order["id"]))
+            sources.append("get_logistics")
         except CommerceAPIError:
             # An unavailable shipment lookup must not discard the owned order
             # result or cause a model to invent delivery state.
@@ -340,6 +389,8 @@ async def query_order(state: AgentState) -> dict:
         "order_data": projected_order,
         "order_detail_loaded": detail_loaded,
         "logistics_data": logistics,
+        "order_sources": sources,
+        "answer": order_detail_reply(projected_order, logistics, tracking),
     }
 
 
@@ -353,7 +404,8 @@ def _requests_logistics(question: str) -> bool:
 
 async def guide(state: AgentState) -> dict:
     """Guided selling: search published products through the Java read API."""
-    product_id = _requested_product_id(state["question"])
+    page_context = state.get("page_context") or {}
+    product_id = int(page_context["product_id"]) if page_context.get("kind") == "product" else _requested_product_id(state["question"])
     if product_id is not None:
         try:
             detail = product_detail_projection(

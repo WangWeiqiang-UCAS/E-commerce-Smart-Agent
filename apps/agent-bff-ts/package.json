@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node -e \"if (!require('node:fs').existsSync('../customer-widget-ts/dist/index.js')) require('node:child_process').execSync('npm ci --prefix ../customer-widget-ts && npm run build --prefix ../customer-widget-ts', { stdio: 'inherit' })\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint"
@@ -11,6 +12,7 @@
   "dependencies": {
     "@opentelemetry/resources": "^2.10.0",
     "@vercel/otel": "^2.1.3",
+    "@ecommerce/customer-widget": "file:../customer-widget-ts",
     "next": "16.3.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",

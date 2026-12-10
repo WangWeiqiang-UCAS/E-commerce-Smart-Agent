@@ -9,6 +9,7 @@ from sqlmodel import Field, SQLModel
 
 class ThreadMode(str, Enum):
     AGENT = "agent"
+    PENDING_HUMAN = "pending_human"
     HUMAN = "human"
 
 
