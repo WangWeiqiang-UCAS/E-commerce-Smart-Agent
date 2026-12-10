@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node -e \"if (!require('node:fs').existsSync('../customer-widget-ts/dist/index.js')) require('node:child_process').execSync('npm ci --prefix ../customer-widget-ts && npm run build --prefix ../customer-widget-ts', { stdio: 'inherit' })\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint"
