@@ -27,9 +27,10 @@ POLICY_VERSION = os.getenv("POLICY_VERSION", "dev")
 POLICY_DOCUMENT_ID = os.getenv("POLICY_DOCUMENT_ID", "")
 
 embeddings_model = OpenAIEmbeddings(
-    base_url=settings.OPENAI_BASE_URL,
-    api_key=SecretStr(settings.OPENAI_API_KEY),
+    base_url=settings.EMBEDDING_BASE_URL or settings.OPENAI_BASE_URL,
+    api_key=SecretStr(settings.EMBEDDING_API_KEY or settings.OPENAI_API_KEY),
     model=settings.EMBEDDING_MODEL,
+    dimensions=settings.EMBEDDING_DIM,
     check_embedding_ctx_length=False
 )
 

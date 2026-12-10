@@ -1,15 +1,23 @@
 FROM node:22-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
+WORKDIR /workspace/apps/customer-widget-ts
+COPY customer-widget-ts/package.json customer-widget-ts/package-lock.json ./
 RUN npm ci
-COPY . .
+COPY customer-widget-ts/tsconfig.json ./
+COPY customer-widget-ts/src ./src
+RUN npm run build
+
+WORKDIR /workspace/apps/agent-bff-ts
+COPY agent-bff-ts/package.json agent-bff-ts/package-lock.json ./
+RUN npm ci
+COPY agent-bff-ts .
 RUN npm run build
 
 FROM node:22-alpine
-WORKDIR /app
+WORKDIR /workspace/apps
 ENV NODE_ENV=production
-COPY --from=build /app/package.json /app/package-lock.json ./
+COPY --from=build /workspace/apps/customer-widget-ts ./customer-widget-ts
+COPY --from=build /workspace/apps/agent-bff-ts ./agent-bff-ts
+WORKDIR /workspace/apps/agent-bff-ts
 RUN npm ci --omit=dev
-COPY --from=build /app/.next ./.next
 EXPOSE 3000
 CMD ["npm", "run", "start"]

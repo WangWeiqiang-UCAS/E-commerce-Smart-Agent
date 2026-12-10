@@ -1,4 +1,6 @@
 import pytest
+from datetime import timedelta
+from unittest.mock import AsyncMock
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
@@ -27,6 +29,9 @@ class _Session:
 
     async def exec(self, _):
         return _Result(self.value)
+
+    async def commit(self):
+        pass
 
 
 def _session_factory(value):
@@ -120,6 +125,42 @@ def test_customer_history_excludes_internal_notes():
     source = (chat.__file__ and open(chat.__file__, encoding="utf-8").read())
 
     assert '.where(MessageCard.sender_type != "internal")' in source
+
+
+@pytest.mark.asyncio
+async def test_wait_lifecycle_and_stale_actions(monkeypatch):
+    from app.api.v1 import admin
+    from app.services import handoff
+
+    assignment = ThreadAssignment(thread_id="1_demo", mode=ThreadMode.AGENT)
+    session = _Session(assignment)
+    events = []
+    session.add = events.append
+    session.flush = AsyncMock()
+    monkeypatch.setattr(chat, "async_session_maker", lambda: session)
+    monkeypatch.setattr(admin, "async_session_maker", lambda: session)
+    monkeypatch.setattr(chat, "check_rate_limit", AsyncMock())
+    request = chat.RequestHuman(thread_id="demo")
+    first = await chat.request_human(request, 1)
+    assert first == await chat.request_human(request, 1) == await chat.handoff_status("demo", 1)
+    cancel = chat.RequestHuman(thread_id="demo", action="cancel", expires_at=first["expires_at"])
+    assert (await chat.request_human(cancel, 1))["mode"] == "agent"
+    second = await chat.request_human(request, 1)
+    assert second == await chat.request_human(cancel, 1)
+    future = assignment.updated_at + handoff.wait_duration() + timedelta(seconds=1)
+    monkeypatch.setattr(handoff, "utc_now", lambda: future)
+    with pytest.raises(HTTPException) as error:
+        await admin.takeover_thread("1_demo", admin.TakeoverRequest(expires_at=second["expires_at"]), 9)
+    assert error.value.status_code == 409
+    await chat._require_agent_owned_thread("1_demo")
+    assert [e.content["event"] for e in events] == [
+        "handoff_requested", "handoff_cancelled", "handoff_requested", "handoff_expired"
+    ]
+    assignment.mode = ThreadMode.HUMAN
+    assignment.assigned_admin_id = 9
+    assert (await chat.request_human(cancel, 1))["mode"] == "human"
+    assert (await chat.handoff_status("demo", 1))["mode"] == "human"
+    assert assignment.assigned_admin_id == 9
 
 
 def test_internal_note_ciphertext_is_authenticated_and_not_plaintext():

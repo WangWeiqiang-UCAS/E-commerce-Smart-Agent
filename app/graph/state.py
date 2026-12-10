@@ -18,6 +18,8 @@ class AgentState(TypedDict):
     
     # 查到的订单数据 
     order_data: Optional[dict]
+    order_reference_digest: Optional[str]
+    order_sources: List[str]
     order_detail_loaded: bool
     logistics_data: Optional[dict]
 
@@ -33,6 +35,7 @@ class AgentState(TypedDict):
     
     # v4.0 新增：会话 ID
     thread_id: str
+    page_context: Optional[dict]
     
     # v4.0 新增：审核状态
     audit_required: bool  # 是否需要人工审核

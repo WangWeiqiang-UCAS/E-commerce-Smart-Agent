@@ -7,7 +7,7 @@ const maxFileSize = 5 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0 || file.size > maxFileSize || !allowedTypes.has(file.type)) {

@@ -22,7 +22,7 @@ poetry run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 &
 FASTAPI_PID=$!
 
 echo " Starting commerce event consumer..."
-poetry run python scripts/consume_commerce_events.py &
+poetry run python -m scripts.consume_commerce_events &
 CONSUMER_PID=$!
 
 trap "kill $FASTAPI_PID $CONSUMER_PID; exit" INT

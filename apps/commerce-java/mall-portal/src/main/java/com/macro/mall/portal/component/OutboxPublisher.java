@@ -3,6 +3,7 @@ package com.macro.mall.portal.component;
 import com.macro.mall.portal.config.RabbitMqConfig;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,7 @@ public class OutboxPublisher {
     private final RabbitTemplate rabbitTemplate;
     private final String publisherId;
 
+    @Autowired
     public OutboxPublisher(JdbcTemplate jdbcTemplate, RabbitTemplate rabbitTemplate) {
         this(jdbcTemplate, rabbitTemplate, UUID.randomUUID().toString());
     }

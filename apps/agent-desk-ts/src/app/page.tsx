@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 
-type ThreadSummary = { thread_id: string; message_count: number; last_message_at: string; last_sender_type?: string | null; last_content?: { message?: string } | null; mode: "agent" | "human"; assigned_admin_id?: number | null };
+type ThreadSummary = { thread_id: string; message_count: number; last_message_at: string; last_sender_type?: string | null; last_content?: { message?: string } | null; mode: "agent" | "pending_human" | "human"; assigned_admin_id?: number | null; expires_at?: string | null };
 type ThreadMessage = { id: number; thread_id: string; message_type: string; sender_type: string; content: { message?: string; handoff?: unknown; interrupt?: unknown }; created_at: string };
 type SupportOperator = { id: number; username: string; full_name: string };
 
@@ -55,7 +55,8 @@ export default function AgentDesk() {
   const selectedSummary = threads.find(thread => thread.thread_id === selectedThread);
   async function takeOver() {
     if (!selectedThread) return;
-    const response = await fetch(`/api/threads/${encodeURIComponent(selectedThread)}/takeover`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const response = await fetch(`/api/threads/${encodeURIComponent(selectedThread)}/takeover`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expires_at: selectedSummary?.expires_at }) });
+    if (response.status === 409) { await loadThreads(); return setError("The handoff changed. Check the current status before taking over."); }
     if (!response.ok) return setError("Unable to take over this conversation.");
     await loadThreads(); await openThread(selectedThread);
   }
@@ -99,6 +100,14 @@ export default function AgentDesk() {
       if (match) await openThread(decodeURIComponent(match[1]));
     })();
   }, []);
+  useEffect(() => {
+    if (!authenticated) return;
+    const timer = window.setInterval(() => {
+      void loadThreads();
+      if (selectedThread) void openThread(selectedThread);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, selectedThread]);
 
   return <main>
     <h1>Agent support desk</h1>
@@ -111,12 +120,12 @@ export default function AgentDesk() {
         <button onClick={() => void loadThreads()}>Refresh</button><button onClick={() => void logout()}>Sign out</button>
         {threads.length === 0 && <p role="status">No conversations yet.</p>}
         <ul>{threads.map(thread => <li key={thread.thread_id}><button onClick={() => void openThread(thread.thread_id)}>
-          {thread.thread_id} — {thread.message_count} messages · {thread.mode === "human" ? "human handling" : "Agent handling"} · {thread.last_content?.message?.slice(0, 60) ?? "no text"}
+          {thread.thread_id} — {thread.message_count} messages · {thread.mode === "human" ? "human handling" : thread.mode === "pending_human" ? "awaiting human" : "Agent handling"} · {thread.last_content?.message?.slice(0, 60) ?? "no text"}
         </button></li>)}</ul>
       </section>
       {selectedThread && <section aria-label="Conversation transcript">
         <h2>{selectedThread}</h2>
-        <p role="status">{selectedSummary?.mode === "human" ? "Human support currently owns this conversation." : "The Agent currently owns this conversation."}</p>
+        <p role="status">{selectedSummary?.mode === "human" ? "Human support currently owns this conversation." : selectedSummary?.mode === "pending_human" ? "Customer is waiting for human takeover." : "The Agent currently owns this conversation."}</p>
         {selectedSummary?.mode === "human" ? <button onClick={() => void returnToAgent()}>Return to Agent</button> : <button onClick={() => void takeOver()}>Take over conversation</button>}
         {messages.map(message => <article key={message.id}><strong>{message.sender_type === "internal" ? "internal note" : message.sender_type}</strong> <time>{new Date(message.created_at).toLocaleString()}</time><p>{message.content.message}</p>
           {message.sender_type === "agent" && message.content.message && <button type="button" onClick={() => setReply(message.content.message ?? "")}>

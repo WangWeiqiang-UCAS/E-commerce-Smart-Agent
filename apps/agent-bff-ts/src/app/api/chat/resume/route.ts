@@ -12,7 +12,7 @@ const input = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const body = input.parse(await request.json());
     const id = traceId(request);
     const { commerce } = await sessionTokens();
