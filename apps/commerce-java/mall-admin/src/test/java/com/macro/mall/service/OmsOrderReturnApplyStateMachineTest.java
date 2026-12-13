@@ -3,7 +3,9 @@ package com.macro.mall.service;
 import com.macro.mall.common.exception.ApiException;
 import com.macro.mall.dao.OmsOrderReturnApplyDao;
 import com.macro.mall.dto.OmsUpdateStatusParam;
+import com.macro.mall.mapper.OmsOrderMapper;
 import com.macro.mall.mapper.OmsOrderReturnApplyMapper;
+import com.macro.mall.model.OmsOrder;
 import com.macro.mall.model.OmsOrderReturnApply;
 import com.macro.mall.service.impl.OmsOrderReturnApplyServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -45,13 +47,23 @@ class OmsOrderReturnApplyStateMachineTest {
         OmsOrderReturnApplyMapper mapper = mock(OmsOrderReturnApplyMapper.class);
         OmsOrderReturnApply current = new OmsOrderReturnApply();
         current.setStatus(1);
+        current.setOrderId(42L);
+        current.setReturnAmount(new BigDecimal("10.00"));
         when(mapper.selectByPrimaryKey(1L)).thenReturn(current);
         when(dao.transitionStatus(any(), eq(1))).thenReturn(1);
+
+        OmsOrderMapper orderMapper = mock(OmsOrderMapper.class);
+        OmsOrder order = new OmsOrder();
+        order.setId(42L);
+        order.setPayType(1);
+        when(orderMapper.selectByPrimaryKey(42L)).thenReturn(order);
+        OmsOrderReturnApplyServiceImpl service = service(dao, mapper);
+        ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
 
         OmsUpdateStatusParam request = new OmsUpdateStatusParam();
         request.setStatus(2);
 
-        assertEquals(1, service(dao, mapper).updateStatus(1L, request));
+        assertEquals(1, service.updateStatus(1L, request));
         verify(dao).transitionStatus(any(), eq(1));
     }
 
