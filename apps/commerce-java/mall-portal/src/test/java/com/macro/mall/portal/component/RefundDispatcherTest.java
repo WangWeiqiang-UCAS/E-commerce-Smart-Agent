@@ -28,7 +28,7 @@ class RefundDispatcherTest {
         doNothing().when(transactionManager).commit(any());
 
         when(jdbcTemplate.update(startsWith("UPDATE oms_payment_refund SET status='PROCESSING'"), anyString()))
-                .thenReturn(1);
+                .thenReturn(1, 0);
         when(jdbcTemplate.queryForList(startsWith("SELECT r.id,r.after_sale_id"), anyString()))
                 .thenReturn(List.of(Map.of(
                         "id", 7L, "after_sale_id", 42L, "payment_channel", "ALIPAY",
