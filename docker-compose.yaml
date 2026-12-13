@@ -20,14 +20,14 @@ services:
 
   # 会话记忆缓存：Redis
   redis:
-    image: redis:7-alpine
+    image: redis:8.2
     container_name: ecommerce_redis
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --raw COMMAND INFO JSON.SET | grep -iq '^json.set$$' && redis-cli --raw COMMAND INFO FT.SEARCH | grep -iq '^ft.search$$'"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -105,6 +105,10 @@ services:
 
   commerce_java:
     build: ./apps/commerce-java
+    networks:
+      default:
+        aliases:
+          - commerce-java
     ports:
       - "8085:8085"
     environment:
@@ -163,7 +167,7 @@ services:
   commerce_event_consumer:
     build: .
     container_name: ecommerce_commerce_event_consumer
-    command: python scripts/consume_commerce_events.py
+    command: python -m scripts.consume_commerce_events
     depends_on:
       db:
         condition: service_healthy
@@ -179,15 +183,17 @@ services:
     restart: unless-stopped
 
   agent_bff:
-    build: ./apps/agent-bff-ts
+    build:
+      context: ./apps
+      dockerfile: agent-bff-ts/Dockerfile
     ports:
       - "3000:3000"
     environment:
       AGENT_RUNTIME_URL: http://app:8000
-      COMMERCE_API_URL: http://commerce_java:8085
-      PUBLIC_APP_ORIGIN: http://localhost:3000
+      COMMERCE_API_URL: http://commerce-java:8085
+      PUBLIC_APP_ORIGIN: http://localhost:5173
       COMMERCE_SESSION_COOKIE: commerce_access_token
-      SESSION_COOKIE_SECURE: "false"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       BFF_TO_AGENT_SHARED_SECRET: ${BFF_SHARED_SECRET:?Set BFF_SHARED_SECRET in .env before starting Compose}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: agent-bff
@@ -217,6 +223,21 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/tasks').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  mall_web:
+    build: ./apps/mall-app-web
+    ports:
+      - "5173:80"
+    depends_on:
+      commerce_java:
+        condition: service_healthy
+      agent_bff:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/"]
       interval: 15s
       timeout: 5s
       retries: 10

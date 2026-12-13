@@ -243,7 +243,7 @@ def test_after_sales_evidence_uses_private_object_keys_and_member_scoped_attachm
     assert "member_id" in migration
     assert "uk_after_sale_attachment_object_key" in migration
     assert "MultipartFile" in controller
-    assert 'assertSameOrigin(request)' in bff_upload
+    assert 'assertSameOrigin(request, { requireOrigin: true })' in bff_upload
     assert "FormData" in bff_upload
     assert "objectKeys" in bff_attach
     assert "MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY" in compose

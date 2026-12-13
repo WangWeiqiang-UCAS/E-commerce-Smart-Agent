@@ -6,10 +6,8 @@ confirmation via LangGraph ``interrupt`` and resumes with a handoff payload;
 no commerce write is available to the model.
 """
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.checkpoint.redis import AsyncRedisSaver
 from langgraph.graph import END, START, StateGraph
 
-from app.core.config import settings
 from app.graph.nodes import (
     generate,
     guide,
@@ -39,7 +37,7 @@ def _subgraph(node_name: str, node, *, with_generate: bool = True):
 
 
 guide_subgraph = _subgraph("guide", guide)
-order_subgraph = _subgraph("query_order", query_order)
+order_subgraph = _subgraph("query_order", query_order, with_generate=False)
 policy_subgraph = _subgraph("retrieve", retrieve)
 after_sale_subgraph = _subgraph("handle_after_sale", handle_after_sale)
 fallback_subgraph = _subgraph("generate", generate, with_generate=False)
@@ -79,14 +77,13 @@ for subgraph in ("guide_subgraph", "order_subgraph", "policy_subgraph", "after_s
     workflow.add_edge(subgraph, END)
 
 
-def compile_app_graph(saver=None):
+def compile_app_graph(saver):
     """Compile the workflow with a checkpoint saver.
 
     Production uses Redis (AsyncRedisSaver); tests inject an in-memory saver so
     interrupt/resume can be exercised without infrastructure.
     """
-    checkpointer = saver or AsyncRedisSaver(redis_url=settings.REDIS_URL)
-    return workflow.compile(checkpointer=checkpointer)
+    return workflow.compile(checkpointer=saver)
 
 
 def compile_memory_graph():

@@ -19,10 +19,12 @@ export async function sessionTokens() {
   return { commerce };
 }
 
-export function assertSameOrigin(request: NextRequest) {
+export function assertSameOrigin(request: NextRequest, options: { requireOrigin?: boolean } = {}) {
   const expected = process.env.PUBLIC_APP_ORIGIN;
   const origin = request.headers.get("origin");
-  if (expected && origin && origin !== expected) throw new Error("Cross-origin request rejected");
+  if (expected && ((!origin && options.requireOrigin) || (origin && origin !== expected))) {
+    throw new Error("Cross-origin request rejected");
+  }
 }
 
 export function unauthorized() {

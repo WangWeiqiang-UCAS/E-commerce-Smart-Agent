@@ -1,6 +1,6 @@
 # app/core/config.py
 from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
-from pydantic import PostgresDsn, RedisDsn, computed_field, field_validator
+from pydantic import Field, PostgresDsn, RedisDsn, computed_field, field_validator, model_validator
 from typing import Annotated, List
 
 class Settings(BaseSettings):
@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     OPENAI_BASE_URL: str
     OPENAI_API_KEY: str
     LLM_MODEL: str = "qwen-plus"
+    EMBEDDING_BASE_URL: str = ""
+    EMBEDDING_API_KEY: str = ""
     EMBEDDING_MODEL: str = "text-embedding-v3"
     EMBEDDING_DIM: int = 1024
     # Java commerce anti-corruption API. This service never connects to its database.
@@ -53,6 +55,7 @@ class Settings(BaseSettings):
     # LLM call budget. Failures should degrade to order cards, FAQ search, or
     # handoff rather than blocking the commerce checkout path.
     LLM_TIMEOUT_SECONDS: float = 60.0
+    HUMAN_HANDOFF_TIMEOUT_SECONDS: int = Field(default=120, gt=0)
     # RabbitMQ domain-event inbox. Empty disables the standalone consumer.
     RABBITMQ_URL: str = ""
     COMMERCE_EVENT_QUEUE: str = "agent.runtime.events"
@@ -76,6 +79,12 @@ class Settings(BaseSettings):
     SECRET_KEY: str 
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+
+    @model_validator(mode="after")
+    def validate_embedding_provider(self):
+        if bool(self.EMBEDDING_BASE_URL) != bool(self.EMBEDDING_API_KEY):
+            raise ValueError("Set EMBEDDING_BASE_URL and EMBEDDING_API_KEY together.")
+        return self
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

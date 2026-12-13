@@ -1,3 +1,6 @@
+from unittest.mock import AsyncMock
+
+import httpx
 import pytest
 
 from app.graph import nodes
@@ -46,3 +49,13 @@ async def test_generate_does_not_invoke_the_model_without_verified_evidence(monk
     result = await nodes.generate({"question": "What is the best current offer?", "context": []})
 
     assert result == {"answer": nodes.NO_VERIFIED_EVIDENCE_ANSWER}
+
+
+@pytest.mark.asyncio
+async def test_missing_embedding_endpoint_returns_policy_notice(monkeypatch):
+    request = httpx.Request("POST", "https://provider.example/embeddings")
+    missing = httpx.HTTPStatusError("Not found", request=request, response=httpx.Response(404, request=request))
+    monkeypatch.setattr(nodes.embedding_model, "aembed_query", AsyncMock(side_effect=missing))
+    state = await nodes.retrieve({"question": "可以退货吗？"})
+    assert state["context"] == []
+    assert "暂时无法检索商城政策" in (await nodes.generate(state))["answer"]

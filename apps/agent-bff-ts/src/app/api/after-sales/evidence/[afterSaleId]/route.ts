@@ -8,7 +8,7 @@ const body = z.object({ objectKeys: z.array(z.string().regex(/^after-sales\/[1-9
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ afterSaleId: string }> }) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const { afterSaleId } = await params;
     const { commerce } = await sessionTokens();
     const id = traceId(request);

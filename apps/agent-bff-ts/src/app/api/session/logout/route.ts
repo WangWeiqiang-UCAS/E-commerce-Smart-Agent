@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const store = await cookies();
     store.set(commerceCookie, "", { ...sessionCookieOptions, maxAge: 0 });
     return Response.json({ authenticated: false });

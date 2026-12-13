@@ -7,7 +7,7 @@ const input = z.object({ orderId: z.number().int().positive(), agentTraceId: z.s
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const { commerce } = await sessionTokens();
     const body = input.parse(await request.json());
     const id = traceId(request, body.agentTraceId);

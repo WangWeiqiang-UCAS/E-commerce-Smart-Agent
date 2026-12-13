@@ -232,8 +232,33 @@ async def test_order_subgraph_fetches_safe_logistics_for_tracking_questions(monk
     assert "13800138000" not in str(result["logistics_data"])
     assert result["order_data"]["status"] == 2
     assert result["order_detail_loaded"] is True
-    assert "[tool name=get_order_detail; order_id=9]" in result["answer"]
-    assert "[tool name=get_logistics; order_id=9]" in result["answer"]
+    assert result["order_sources"] == ["get_user_orders", "get_order_detail", "get_logistics"]
+    assert result["answer"] == "订单 SN9 · 等待收货\n订单金额 ¥19.99\n物流单号 TRACK9（Carrier）"
+
+
+@pytest.mark.asyncio
+async def test_order_list_and_numeric_selection(monkeypatch):
+    from app.graph import nodes
+    from app.graph.order_reply import requested_reference
+    from app.graph.safety import redact_pii
+    from app.services.commerce_client import CommerceAPIError
+
+    numbers = ["202301100100000003", "202301100100000002"]
+
+    class Commerce:
+        async def get_orders(self):
+            return [{"id": n, "orderSn": sn, "status": 1, "payAmount": "3899.0"} for n, sn in enumerate(numbers)]
+
+        async def get_order(self, order_id):
+            raise CommerceAPIError("detail temporarily unavailable")
+
+    monkeypatch.setattr(nodes, "_commerce_client", Commerce)
+    summary = await nodes.query_order({"question": "查询订单"})
+    assert all(sn in summary["answer"] for sn in numbers)
+    for sn in (numbers[1], "202301100100000009"):
+        result = await nodes.query_order({"question": redact_pii(sn), "order_reference_digest": requested_reference(sn)})
+        assert numbers[0] not in result["answer"]
+        assert ("等待发货" in result["answer"] and "¥3,899.00" in result["answer"]) if sn == numbers[1] else "没有查到" in result["answer"]
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ const input = z.object({ username: z.string().min(3).max(50), password: z.string
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const credentials = input.parse(await request.json());
     const commerceBody = new URLSearchParams(credentials).toString();
     const commerceResponse = await fetch(`${process.env.COMMERCE_API_URL}/sso/login`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: commerceBody, cache: "no-store" });

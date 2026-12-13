@@ -34,7 +34,8 @@ def test_java_commerce_exports_traces_to_the_shared_otlp_collector():
     compose = Path("apps/commerce-java/mall-portal/src/main/resources/application-compose.yml").read_text(encoding="utf-8")
     prod = Path("apps/commerce-java/mall-portal/src/main/resources/application-prod.yml").read_text(encoding="utf-8")
 
-    assert "spring-boot-starter-opentelemetry" in pom
+    assert "micrometer-tracing-bridge-otel" in pom
+    assert "opentelemetry-exporter-otlp" in pom
     assert "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://otel-collector:4318/v1/traces" in compose
     assert "endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}" in prod
 

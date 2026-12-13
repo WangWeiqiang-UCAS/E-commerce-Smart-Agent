@@ -1,2 +1,2 @@
 export { CustomerSupportWidget } from "./widget";
-export type { RefundSelection, OrderCancellationSelection } from "./widget";
+export type { RefundSelection, OrderCancellationSelection, StorefrontContext } from "./widget";

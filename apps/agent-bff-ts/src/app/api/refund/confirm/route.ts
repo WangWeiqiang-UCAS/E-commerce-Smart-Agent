@@ -7,7 +7,7 @@ const input = z.object({ actionToken: z.string().min(32), idempotencyKey: z.stri
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const { commerce } = await sessionTokens();
     const body = input.parse(await request.json());
     const id = traceId(request, body.agentTraceId);

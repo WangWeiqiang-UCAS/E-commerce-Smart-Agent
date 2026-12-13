@@ -31,11 +31,11 @@ class PaymentCallbackValidationTest {
         ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "alipayConfig", config);
 
-        assertTrue(ReflectionTestUtils.invokeMethod(
+        assertTrue(ReflectionTestUtils.<Boolean>invokeMethod(
                 service, "callbackMatchesOrder", Map.of("app_id", "app-1", "out_trade_no", "SN1", "total_amount", "19.990")));
-        assertFalse(ReflectionTestUtils.invokeMethod(
+        assertFalse(ReflectionTestUtils.<Boolean>invokeMethod(
                 service, "callbackMatchesOrder", Map.of("app_id", "app-1", "out_trade_no", "SN1", "total_amount", "0.01")));
-        assertFalse(ReflectionTestUtils.invokeMethod(
+        assertFalse(ReflectionTestUtils.<Boolean>invokeMethod(
                 service, "callbackMatchesOrder", Map.of("app_id", "other-app", "out_trade_no", "SN1", "total_amount", "19.99")));
     }
 }

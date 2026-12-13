@@ -20,6 +20,7 @@ from app.core.security import get_admin_user_id
 from app.models.message import MessageCard, MessageStatus, MessageType
 from app.models.support_operator import SupportOperator
 from app.models.thread_assignment import ThreadAssignment, ThreadMode
+from app.services.handoff import current_assignment, status_payload
 
 router = APIRouter()
 
@@ -32,6 +33,7 @@ class ThreadSummary(BaseModel):
     last_content: Optional[Dict[str, Any]] = None
     mode: str = ThreadMode.AGENT.value
     assigned_admin_id: Optional[int] = None
+    expires_at: Optional[str] = None
 
 
 class ThreadMessage(BaseModel):
@@ -47,6 +49,7 @@ class ThreadMessage(BaseModel):
 
 class TakeoverRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+    expires_at: Optional[str] = None
 
 
 class AgentReplyRequest(BaseModel):
@@ -150,6 +153,7 @@ async def list_threads(admin_id: int = Depends(get_admin_user_id)):
                 last_content=latest.content if latest else None,
                 mode=_message_type_value(assignments[thread_id].mode) if thread_id in assignments else ThreadMode.AGENT.value,
                 assigned_admin_id=assignments[thread_id].assigned_admin_id if thread_id in assignments else None,
+                expires_at=status_payload(assignments.get(thread_id)).get("expires_at"),
             ))
     return summaries
 
@@ -190,9 +194,10 @@ async def takeover_thread(
 ):
     """Pause Agent replies and assign the support conversation to this admin."""
     async with async_session_maker() as session:
-        assignment = (await session.exec(
-            select(ThreadAssignment).where(ThreadAssignment.thread_id == thread_id)
-        )).first()
+        assignment = await current_assignment(session, thread_id)
+        if request.expires_at and request.expires_at != status_payload(assignment).get("expires_at"):
+            await session.commit()
+            raise HTTPException(status_code=409, detail="This waiting request has ended. Refresh the conversation.")
         if assignment and assignment.mode == ThreadMode.HUMAN and assignment.assigned_admin_id != admin_id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Thread is already assigned to another administrator")
         if not assignment:

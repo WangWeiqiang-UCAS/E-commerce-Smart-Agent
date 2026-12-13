@@ -7,12 +7,16 @@ const input = z.object({
   question: z.string().min(1).max(4000),
   // Thread IDs are opaque browser identifiers and are safe to place in the
   // desk URL hash for reload recovery. Never accept customer PII here.
-  thread_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
+  thread_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/),
+  context: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("product"), product_id: z.number().int().positive() }),
+    z.object({ kind: z.literal("order"), order_id: z.number().int().positive() }),
+  ]).optional(),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    assertSameOrigin(request);
+    assertSameOrigin(request, { requireOrigin: true });
     const id = traceId(request);
     const body = input.parse(await request.json());
     const { commerce } = await sessionTokens();
