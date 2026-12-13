@@ -11,6 +11,7 @@ import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -32,11 +33,12 @@ class OutboxPublisherTest {
             CorrelationData correlation = invocation.getArgument(3);
             correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
             return null;
-        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(), any(CorrelationData.class));
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
 
         publisher.publish();
 
-        verify(rabbitTemplate).convertAndSend(RabbitMqConfig.AGENT_EVENTS_EXCHANGE, "after_sale.created", "{\"eventId\":\"event-1\"}", any(CorrelationData.class));
+        verify(rabbitTemplate).convertAndSend(eq(RabbitMqConfig.AGENT_EVENTS_EXCHANGE),
+                eq("after_sale.created"), eq("{\"eventId\":\"event-1\"}"), any(CorrelationData.class));
         verify(jdbcTemplate).update("UPDATE oms_outbox_event SET published_at=NOW(), attempts=attempts+1, "
                 + "publish_lock_owner=NULL, publish_locked_at=NULL WHERE id=? AND publish_lock_owner=?", 7L, "test-publisher");
     }
@@ -50,7 +52,7 @@ class OutboxPublisherTest {
             CorrelationData correlation = invocation.getArgument(3);
             correlation.getFuture().complete(new CorrelationData.Confirm(false, "exchange unavailable"));
             return null;
-        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(), any(CorrelationData.class));
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
 
         publisher.publish();
 
