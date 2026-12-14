@@ -33,6 +33,7 @@ class ThreadSummary(BaseModel):
     last_content: Optional[Dict[str, Any]] = None
     mode: str = ThreadMode.AGENT.value
     assigned_admin_id: Optional[int] = None
+    assigned_to_me: bool = False
     waiting_since: Optional[str] = None
     expires_at: Optional[str] = None
 
@@ -90,7 +91,7 @@ def _thread_message(row: MessageCard) -> ThreadMessage:
         content.pop("ciphertext", None)
     return ThreadMessage(id=row.id, thread_id=row.thread_id, message_type=_message_type_value(row.message_type),
                          status=_message_type_value(row.status), sender_type=row.sender_type,
-                         sender_id=row.sender_id, content=content, created_at=row.created_at.isoformat())
+                         sender_id=row.sender_id, content=content, created_at=row.created_at.replace(tzinfo=timezone.utc).isoformat())
 
 
 def _assignment_response(assignment: ThreadAssignment) -> AssignmentResponse:
@@ -150,12 +151,14 @@ async def list_threads(admin_id: int = Depends(get_admin_user_id)):
             assignment = assignments.get(thread_id)
             waiting = assignment and assignment.mode == ThreadMode.PENDING_HUMAN
             summaries.append(ThreadSummary(
+                assigned_to_me=bool(assignment and assignment.mode == ThreadMode.HUMAN
+                                    and assignment.assigned_admin_id == admin_id),
                 waiting_since=assignment.updated_at.replace(tzinfo=timezone.utc).isoformat() if waiting else None,
                 thread_id=thread_id,
                 message_count=int(count),
-                last_message_at=last_at.isoformat(),
+                last_message_at=last_at.replace(tzinfo=timezone.utc).isoformat(),
                 last_sender_type=latest.sender_type if latest else None,
-                last_content=latest.content if latest else None,
+                last_content=latest.content if latest and latest.sender_type != "internal" else None,
                 mode=_message_type_value(assignments[thread_id].mode) if thread_id in assignments else ThreadMode.AGENT.value,
                 assigned_admin_id=assignments[thread_id].assigned_admin_id if thread_id in assignments else None,
                 expires_at=status_payload(assignments.get(thread_id)).get("expires_at"),
@@ -277,7 +280,7 @@ async def send_human_reply(
             sender_type=card.sender_type,
             sender_id=card.sender_id,
             content=card.content,
-            created_at=card.created_at.isoformat(),
+            created_at=card.created_at.replace(tzinfo=timezone.utc).isoformat(),
         )
 
 
