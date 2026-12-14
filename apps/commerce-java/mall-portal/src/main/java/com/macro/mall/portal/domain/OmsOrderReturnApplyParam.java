@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 public class OmsOrderReturnApplyParam {
     @Schema(title = "订单id")
     private Long orderId;
+    private Long orderItemId;
     @Schema(title = "退货商品id")
     private Long productId;
     @Schema(title = "订单编号")

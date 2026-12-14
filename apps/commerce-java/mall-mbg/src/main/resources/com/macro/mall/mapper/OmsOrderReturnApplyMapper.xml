@@ -3,6 +3,7 @@
 <mapper namespace="com.macro.mall.mapper.OmsOrderReturnApplyMapper">
   <resultMap id="BaseResultMap" type="com.macro.mall.model.OmsOrderReturnApply">
     <id column="id" jdbcType="BIGINT" property="id" />
+    <result column="order_item_id" jdbcType="BIGINT" property="orderItemId" />
     <result column="order_id" jdbcType="BIGINT" property="orderId" />
     <result column="company_address_id" jdbcType="BIGINT" property="companyAddressId" />
     <result column="product_id" jdbcType="BIGINT" property="productId" />
@@ -89,7 +90,7 @@
     </where>
   </sql>
   <sql id="Base_Column_List">
-    id, order_id, company_address_id, product_id, order_sn, create_time, member_username, 
+    id, order_id, order_item_id, company_address_id, product_id, order_sn, create_time, member_username,
     return_amount, return_name, return_phone, status, handle_time, product_pic, product_name, 
     product_brand, product_attr, product_count, product_price, product_real_price, reason, 
     description, proof_pics, handle_note, handle_man, receive_man, receive_time, receive_note
@@ -128,7 +129,7 @@
     <selectKey keyProperty="id" order="AFTER" resultType="java.lang.Long">
       SELECT LAST_INSERT_ID()
     </selectKey>
-    insert into oms_order_return_apply (order_id, company_address_id, product_id, 
+    insert into oms_order_return_apply (order_id, order_item_id, company_address_id, product_id,
       order_sn, create_time, member_username, 
       return_amount, return_name, return_phone, 
       status, handle_time, product_pic, 
@@ -137,7 +138,7 @@
       reason, description, proof_pics, 
       handle_note, handle_man, receive_man, 
       receive_time, receive_note)
-    values (#{orderId,jdbcType=BIGINT}, #{companyAddressId,jdbcType=BIGINT}, #{productId,jdbcType=BIGINT}, 
+    values (#{orderId,jdbcType=BIGINT}, #{orderItemId,jdbcType=BIGINT}, #{companyAddressId,jdbcType=BIGINT}, #{productId,jdbcType=BIGINT},
       #{orderSn,jdbcType=VARCHAR}, #{createTime,jdbcType=TIMESTAMP}, #{memberUsername,jdbcType=VARCHAR}, 
       #{returnAmount,jdbcType=DECIMAL}, #{returnName,jdbcType=VARCHAR}, #{returnPhone,jdbcType=VARCHAR}, 
       #{status,jdbcType=INTEGER}, #{handleTime,jdbcType=TIMESTAMP}, #{productPic,jdbcType=VARCHAR}, 

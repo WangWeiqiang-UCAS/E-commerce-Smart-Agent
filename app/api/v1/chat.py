@@ -13,14 +13,16 @@ from sqlmodel import desc, select
 
 from app.api.v1.schemas import ChatRequest
 from app.core.agent_context import reset_request_context, set_request_context
+from app.core.config import settings
 from app.core.database import async_session_maker
 from app.core.rate_limit import check_rate_limit
 from app.core.security import get_commerce_member_id, require_bff_secret
+from app.graph.storefront import customer_message, public_content
 from app.graph.safety import redact_pii
 from app.graph.order_reply import requested_reference
 from app.models.message import MessageCard, MessageStatus, MessageType
 from app.models.thread_assignment import ThreadAssignment, ThreadMode
-from app.services.handoff import current_assignment, end_wait, record_event, status_payload, utc_now
+from app.services.handoff import desk_presence, current_assignment, end_wait, record_event, status_payload, utc_now
 
 router = APIRouter()
 LOGGER = logging.getLogger(__name__)
@@ -102,6 +104,10 @@ async def chat(
     thread_id = _thread_key(current_user_id, request.thread_id)
     await _require_agent_owned_thread(thread_id)
     safe_question = redact_pii(request.question)
+    reference = requested_reference(request.question)
+    if reference and not any(word in request.question.lower() for word in ("订单", "物流", "退款", "退货", "发货", "order", "sn")):
+        if not request.question.strip().isdigit():
+            reference = None
 
     async def event_generator():
         from app.graph.workflow import app_graph
@@ -116,12 +122,13 @@ async def chat(
             "history": [],
             "context": [],
             "order_data": None,
-            "order_reference_digest": requested_reference(request.question),
+            "order_reference_digest": reference,
             "order_sources": [],
             "order_detail_loaded": False,
             "logistics_data": None,
             "products": [],
             "product_detail": None,
+            "product_card": None,
             "after_sale_data": None,
             "handoff": None,
             "answer": "",
@@ -129,25 +136,16 @@ async def chat(
         await _persist_message(
             thread_id,
             MessageType.TEXT,
-            {"message": safe_question},
+            {"message": safe_question, **({"order_query": True} if reference else {})},
             sender_type="user",
             sender_id=current_user_id,
             receiver_id=current_user_id,
         )
         try:
-            streamed_answer = False
-            async for event in app_graph.astream_events(
-                initial_state, config, version="v2"
-            ):
-                kind = event["event"]
-                if kind == "on_chat_model_stream" and event.get("metadata", {}).get("langgraph_node") == "generate":
-                    data = event.get("data")
-                    if data and isinstance(data, dict):
-                        chunk = data.get("chunk")
-                        if chunk and chunk.content:
-                            streamed_answer = True
-                            payload = json.dumps({"token": chunk.content}, ensure_ascii=False)
-                            yield f"data: {payload}\n\n"
+            # Buffer model output until its public projection is complete. A
+            # provenance marker may span multiple model chunks.
+            async for _event in app_graph.astream_events(initial_state, config, version="v2"):
+                pass
 
             # LangGraph surfaces interrupts through checkpoint state: when the
             # graph pauses, ``snapshot.next`` names the pending node and the
@@ -155,9 +153,9 @@ async def chat(
             snapshot = await app_graph.aget_state(config)
             answer = getattr(snapshot, "values", {}).get("answer")
             if answer:
-                content = {"message": answer}
-                if sources := snapshot.values.get("order_sources"):
-                    content["sources"] = sources
+                content = customer_message(snapshot.values)
+                if not settings.SUPPORT_CARDS_ENABLED:
+                    content.pop("card", None)
                 await _persist_message(
                     thread_id,
                     MessageType.TEXT,
@@ -165,8 +163,8 @@ async def chat(
                     sender_type="agent",
                     receiver_id=current_user_id,
                 )
-                if not streamed_answer:
-                    yield f"data: {json.dumps({'token': answer})}\n\n"
+                payload = {"token": content["message"], **{k: v for k, v in content.items() if k != "message"}}
+                yield f"data: {json.dumps(payload)}\n\n"
             if snapshot.next:
                 interrupt_payload = None
                 for task in snapshot.tasks:
@@ -179,11 +177,13 @@ async def chat(
                     await _persist_message(
                         thread_id,
                         MessageType.AUDIT_CARD,
-                        {"message": "Awaiting explicit customer confirmation.", "interrupt": interrupt_payload},
+                        {"message": "退款草稿等待您确认。", "interrupt": interrupt_payload},
                         sender_type="agent",
                         receiver_id=current_user_id,
                     )
-                    yield f"data: {json.dumps({'interrupt': interrupt_payload}, ensure_ascii=False)}\n\n"
+                    customer_draft = {key: interrupt_payload[key] for key in ("kind", "order_sn", "draft")
+                                      if key in interrupt_payload}
+                    yield f"data: {json.dumps({'interrupt': customer_draft}, ensure_ascii=False)}\n\n"
 
             yield "data: [DONE]\n\n"
         except Exception:  # pragma: no cover - defensive stream termination
@@ -235,7 +235,7 @@ async def resume_chat(
         if request.idempotency_key:
             resume_payload["idempotency_key"] = request.idempotency_key
         result = await app_graph.ainvoke(Command(resume=resume_payload), config)
-        answer = result.get("answer") or "The refund request was cancelled."
+        answer = result.get("answer") or "已放弃本次退款草稿。"
         handoff = result.get("handoff")
         content: dict[str, Any] = {"message": answer}
         if handoff:
@@ -268,16 +268,24 @@ async def chat_history(
             .order_by(desc(MessageCard.created_at))
             .limit(200)
         )).all()
-    return [
-        {
+    messages = []
+    for row in reversed(rows):
+        content = public_content(row.content, row.sender_type)
+        if row.sender_type == "agent" and messages and messages[-1].get("_query"):
+            card = row.content.get("card") or {}
+            if card.get("kind") == "order" and card.get("orderLabel"):
+                messages[-1]["content"]["message"] = f"查询订单（{card['orderLabel']}）"
+        messages.append({
             "id": row.id,
             "message_type": row.message_type.value if hasattr(row.message_type, "value") else str(row.message_type),
             "sender_type": row.sender_type,
-            "content": row.content,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in reversed(rows)
-    ]
+            "content": content,
+            "created_at": row.created_at.replace(tzinfo=timezone.utc).isoformat(),
+            "_query": row.sender_type == "user" and row.content.get("order_query"),
+        })
+    for msg in messages:
+        msg.pop("_query")
+    return messages
 
 
 @router.get("/chat/handoff-status/{thread_id}")
@@ -291,7 +299,7 @@ async def handoff_status(
     async with async_session_maker() as session:
         assignment = await current_assignment(session, scoped_thread_id)
         await session.commit()
-        return status_payload(assignment)
+        return {**status_payload(assignment), "followups": settings.SUPPORT_FOLLOWUPS_ENABLED}
 
 
 @router.post("/chat/request-human")
@@ -311,13 +319,21 @@ async def request_human(
                     and request.expires_at == datetime.fromisoformat(state["expires_at"])):
                 end_wait(session, assignment, cancelled=True)
         elif assignment is None or assignment.mode == ThreadMode.AGENT:
+            presence = await desk_presence()
+            if presence == "offline":
+                await session.commit()
+                return {"mode": "agent", "availability": "offline"}
             if assignment is None:
                 assignment = ThreadAssignment(thread_id=thread_id)
                 session.add(assignment)
             assignment.mode = ThreadMode.PENDING_HUMAN
             assignment.reason = request.reason
             assignment.updated_at = utc_now()
-            record_event(session, thread_id, "handoff_requested", "您已申请转人工客服。")
+            notice = {
+                "busy": "在线坐席正在接待其他顾客，您可以继续补充问题。",
+                "unknown": "暂时无法确认坐席是否在线，已发起转人工请求。您可以随时取消等待。",
+            }.get(presence, "您已申请转人工客服。")
+            record_event(session, thread_id, "handoff_requested", notice)
         try:
             await session.commit()
         except IntegrityError:
@@ -326,4 +342,41 @@ async def request_human(
             if assignment is None:
                 raise
             await session.commit()
-        return status_payload(assignment)
+        return {**status_payload(assignment), "followups": settings.SUPPORT_FOLLOWUPS_ENABLED}
+
+
+class CustomerFollowup(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+    message: str = Field(min_length=1, max_length=4000)
+    expires_at: datetime | None = None
+
+
+@router.post("/chat/human-message")
+async def customer_followup(
+    request: CustomerFollowup,
+    current_user_id: int = Depends(get_commerce_member_id),
+    _: None = Depends(require_bff_secret),
+):
+    """Append under the assignment lock without touching its wait deadline."""
+    if not settings.SUPPORT_FOLLOWUPS_ENABLED:
+        raise HTTPException(409, "Follow-ups disabled")
+    await check_rate_limit(f"human-message:{current_user_id}")
+    if not request.message.strip():
+        raise HTTPException(422, "Empty message")
+    thread_id = _thread_key(current_user_id, request.thread_id)
+    async with async_session_maker() as session:
+        assignment = await current_assignment(session, thread_id)
+        state = status_payload(assignment)
+        pending = state["mode"] == ThreadMode.PENDING_HUMAN
+        if state["mode"] != ThreadMode.HUMAN and not (
+            pending and request.expires_at == datetime.fromisoformat(state["expires_at"])
+        ):
+            await session.commit()
+            raise HTTPException(409, "Conversation ownership changed")
+        session.add(MessageCard(
+            thread_id=thread_id, message_type=MessageType.TEXT, status=MessageStatus.SENT,
+            sender_type="user", sender_id=current_user_id, receiver_id=current_user_id,
+            content={"message": redact_pii(request.message.strip())},
+        ))
+        await session.commit()
+        return {**state, "followups": settings.SUPPORT_FOLLOWUPS_ENABLED}

@@ -10,6 +10,10 @@ public class OmsOrderReturnApply implements Serializable {
 
     @Schema(title = "订单id")
     private Long orderId;
+    private Long orderItemId;
+
+    public Long getOrderItemId() { return orderItemId; }
+    public void setOrderItemId(Long value) { this.orderItemId = value; }
 
     @Schema(title = "收货地址表id")
     private Long companyAddressId;

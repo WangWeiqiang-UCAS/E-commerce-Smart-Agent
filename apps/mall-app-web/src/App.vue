@@ -1,7 +1,23 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app'
 
+// H5 reuses the detail component on hash-only changes and skips onLoad.
+// Recreate the page (including the support iframe) when its business ID changes.
+function refreshChangedDetail(event: HashChangeEvent) {
+  const previous = new URL(event.oldURL.split('#')[1] || '/', window.location.origin)
+  const current = new URL(event.newURL.split('#')[1] || '/', window.location.origin)
+  if (previous.pathname !== current.pathname) return
+  const key = current.pathname === '/pages/order/orderDetail' ? 'orderId'
+    : current.pathname === '/pages/product/product' ? 'id' : null
+  if (key && previous.searchParams.get(key) !== current.searchParams.get(key)) {
+    window.location.reload()
+  }
+}
+
 onLaunch(() => {
+  // #ifdef H5
+  window.addEventListener('hashchange', refreshChangedDetail)
+  // #endif
   console.log('App Launch')
 })
 onShow(() => {

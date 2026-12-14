@@ -113,12 +113,26 @@ public class AgentCommerceController {
     @Operation(summary = "Get a public product and its current SKU stock projection")
     public CommonResult<AgentProduct.Detail> productDetail(@PathVariable Long productId) {
         PmsPortalProductDetail detail = productService.detail(productId);
-        if (detail == null || detail.getProduct() == null) {
+        if (detail == null || detail.getProduct() == null
+                || !Integer.valueOf(1).equals(detail.getProduct().getPublishStatus())
+                || !Integer.valueOf(0).equals(detail.getProduct().getDeleteStatus())) {
             Asserts.fail("Product not found");
         }
         return CommonResult.success(new AgentProduct.Detail(AgentProduct.Summary.from(detail.getProduct()),
                 (detail.getSkuStockList() == null ? List.<com.macro.mall.model.PmsSkuStock>of() : detail.getSkuStockList())
-                        .stream().map(AgentProduct.Sku::from).toList()));
+                        .stream().filter(sku -> productId.equals(sku.getProductId()))
+                        .map(sku -> AgentProduct.Sku.from(sku, detail.getProduct().getPromotionType())).toList()));
+    }
+
+    @GetMapping("/orders/{orderId}/refund-lines")
+    public CommonResult<List<AgentRefundAction.Line>> refundLines(@PathVariable Long orderId) {
+        return CommonResult.success(refundActionService.eligibleLines(orderId));
+    }
+
+    @PostMapping("/actions/refund/result")
+    public CommonResult<AgentRefundAction.ConfirmResponse> refundResult(
+            @Valid @RequestBody AgentRefundAction.ConfirmRequest request) {
+        return CommonResult.success(refundActionService.result(request.idempotencyKey(), request.threadId(), request.actionToken()));
     }
 
     @PostMapping("/actions/refund/preview")

@@ -25,8 +25,8 @@ const props = withDefaults(defineProps<{ placement?: 'desktop' | 'mobile' }>(), 
 
 type Context =
   | { kind: 'general' }
-  | { kind: 'product'; productId: number }
-  | { kind: 'order'; orderId: number; orderSn?: string; items: { productId: number; productName: string; quantity: number }[] }
+  | { kind: 'product'; productId: number; skuId?: number; specLabel?: string; productName?: string }
+  | { kind: 'order'; orderId: number; orderSn?: string; items: { orderItemId?: number; spec?: string; productId: number; productName: string; quantity: number }[] }
 
 const memberStore = useMemberStore()
 const open = ref(false)
@@ -41,6 +41,13 @@ function isVisiblePlacement() {
   const root = launcher.value
   const element = root instanceof HTMLElement ? root : root?.$el
   return Boolean(element?.getClientRects().length)
+}
+
+function receiveSku(event: Event) {
+  const next = (event as CustomEvent<Context>).detail
+  if (context.value.kind !== 'product' || next.kind !== 'product' || next.productId !== context.value.productId) return
+  context.value = next
+  if (open.value) sendInit()
 }
 
 function receiveOpen(event: Event) {
@@ -118,11 +125,13 @@ function reopenAfterLogin() {
 
 watch(() => memberStore.hasLogin, loggedIn => { if (!loggedIn) close() })
 onMounted(() => {
+  window.addEventListener('mall:support:sku', receiveSku)
   window.addEventListener('mall:support:open', receiveOpen)
   window.addEventListener('message', onMessage)
   reopenAfterLogin()
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('mall:support:sku', receiveSku)
   window.removeEventListener('mall:support:open', receiveOpen)
   window.removeEventListener('message', onMessage)
 })

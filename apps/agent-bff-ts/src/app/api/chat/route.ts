@@ -9,7 +9,7 @@ const input = z.object({
   // desk URL hash for reload recovery. Never accept customer PII here.
   thread_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/),
   context: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("product"), product_id: z.number().int().positive() }),
+    z.object({ kind: z.literal("product"), product_id: z.number().int().positive(), sku_id: z.number().int().positive().optional() }),
     z.object({ kind: z.literal("order"), order_id: z.number().int().positive() }),
   ]).optional(),
 });

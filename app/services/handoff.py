@@ -71,3 +71,32 @@ async def expire_waiting_threads() -> None:
         except Exception:
             logging.getLogger(__name__).exception("Unable to expire pending human handoffs")
         await asyncio.sleep(5)
+
+
+async def desk_presence(operator_id: int | None = None, *, busy: bool = False) -> str:
+    """A never-observed desk or an unavailable cache means unknown availability."""
+    from redis.exceptions import RedisError
+    from app.core.rate_limit import _redis
+
+    try:
+        store = _redis()
+        # Track individual desks so a busy operator cannot mask a free one.
+        now = datetime.now(timezone.utc).timestamp()
+        async with store.pipeline() as pipe:
+            if operator_id is not None:
+                pipe.set("desk:seen", "1", ex=86400)
+                pipe.zadd("desk:operators", {str(operator_id): now})
+                if busy:
+                    pipe.zrem("desk:available", str(operator_id))
+                else:
+                    pipe.zadd("desk:available", {str(operator_id): now})
+            for key in ("desk:operators", "desk:available"):
+                pipe.zremrangebyscore(key, "-inf", now - 30)
+                pipe.expire(key, 60)
+            pipe.zcard("desk:operators").zcard("desk:available").get("desk:seen")
+            active, available, seen = (await pipe.execute())[-3:]
+        if active:
+            return "online" if available else "busy"
+        return "offline" if seen else "unknown"
+    except RedisError:
+        return "unknown"

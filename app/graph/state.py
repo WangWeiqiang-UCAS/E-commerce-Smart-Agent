@@ -26,6 +26,7 @@ class AgentState(TypedDict):
     # 导购子图：商品搜索结果（来自 Java 只读 Tool）
     products: Optional[List[dict]]
     product_detail: Optional[dict]
+    product_card: Optional[dict]
 
     # 售后子图：售后进度（来自 Java 只读 Tool）
     after_sale_data: Optional[dict]

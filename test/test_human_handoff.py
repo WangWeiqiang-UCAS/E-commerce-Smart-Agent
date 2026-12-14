@@ -141,11 +141,15 @@ async def test_wait_lifecycle_and_stale_actions(monkeypatch):
     monkeypatch.setattr(admin, "async_session_maker", lambda: session)
     monkeypatch.setattr(chat, "check_rate_limit", AsyncMock())
     request = chat.RequestHuman(thread_id="demo")
+    monkeypatch.setattr(chat, "desk_presence", AsyncMock(return_value="busy"))
     first = await chat.request_human(request, 1)
+    assert "正在接待" in events[-1].content["message"]
     assert first == await chat.request_human(request, 1) == await chat.handoff_status("demo", 1)
     cancel = chat.RequestHuman(thread_id="demo", action="cancel", expires_at=first["expires_at"])
     assert (await chat.request_human(cancel, 1))["mode"] == "agent"
+    monkeypatch.setattr(chat, "desk_presence", AsyncMock(return_value="unknown"))
     second = await chat.request_human(request, 1)
+    assert "暂时无法确认" in events[-1].content["message"]
     assert second == await chat.request_human(cancel, 1)
     future = assignment.updated_at + handoff.wait_duration() + timedelta(seconds=1)
     monkeypatch.setattr(handoff, "utc_now", lambda: future)

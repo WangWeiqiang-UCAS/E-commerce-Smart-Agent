@@ -3,7 +3,7 @@ import { z } from "zod";
 import { assertSameOrigin, sessionTokens, unauthorized } from "@/lib/server-auth";
 import { traceHeader, traceId, traceResponseHeaders } from "@/lib/trace";
 
-const input = z.object({ orderId: z.number().int().positive(), productId: z.number().int().positive(), quantity: z.number().int().min(1).max(999), reason: z.string().min(1).max(500), agentTraceId: z.string().uuid() });
+const input = z.object({ threadId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), orderItemId: z.number().int().positive(), orderId: z.number().int().positive(), productId: z.number().int().positive(), quantity: z.number().int().min(1).max(999), reason: z.string().min(1).max(500), agentTraceId: z.string().uuid() });
 
 export async function POST(request: NextRequest) {
   try {
