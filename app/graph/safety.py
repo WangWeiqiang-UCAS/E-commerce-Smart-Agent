@@ -5,6 +5,7 @@ from typing import Any
 _REDACTIONS = (
     (re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"), "[PHONE_REDACTED]"),
     (re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), "[EMAIL_REDACTED]"),
+    (re.compile(r"(?<!\d)\d{20,24}(?!\d)"), "[ID_REDACTED]"),
     (re.compile(r"(?<!\d)\d{17}[0-9Xx](?!\d)"), "[ID_REDACTED]"),
     (re.compile(r"(?<!\d)(?:\d[ -]?){15,18}\d(?!\d)"), "[PAYMENT_REDACTED]"),
     (re.compile(r"(?:收货地址|地址)\s*[:：]?\s*[^\n，,。；;]{4,80}"), "[ADDRESS_REDACTED]"),

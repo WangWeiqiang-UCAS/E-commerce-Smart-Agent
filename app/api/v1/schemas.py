@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 class ProductPageContext(BaseModel):
     kind: Literal["product"]
     product_id: int = Field(gt=0)
+    sku_id: int | None = Field(default=None, gt=0, strict=True)
 
 class OrderPageContext(BaseModel):
     kind: Literal["order"]

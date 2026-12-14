@@ -75,6 +75,7 @@ services:
       - ./apps/commerce-java/document/sql/migrations/V20260823_01__agent_order_cancellation_actions.sql:/docker-entrypoint-initdb.d/22-agent-order-cancellation-actions.sql:ro
       - ./apps/commerce-java/document/sql/migrations/V20260823_02__payment_refund_dispatch.sql:/docker-entrypoint-initdb.d/23-payment-refund-dispatch.sql:ro
       - ./apps/commerce-java/document/sql/migrations/V20260823_03__after_sale_evidence_attachments.sql:/docker-entrypoint-initdb.d/24-after-sale-evidence-attachments.sql:ro
+      - ./apps/commerce-java/document/sql/migrations/V20261213_01__refund_order_lines.sql:/docker-entrypoint-initdb.d/25-refund-order-lines.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 10s

@@ -22,9 +22,10 @@ public final class AgentProduct {
 
     public record Sku(Long id, String skuCode, BigDecimal price, BigDecimal promotionPrice,
                       Integer stock, String pic, String attributes) {
-        public static Sku from(PmsSkuStock sku) {
-            return new Sku(sku.getId(), sku.getSkuCode(), sku.getPrice(), sku.getPromotionPrice(),
-                    sku.getStock(), sku.getPic(), sku.getSpData());
+        public static Sku from(PmsSkuStock sku, Integer promotionType) {
+            return new Sku(sku.getId(), sku.getSkuCode(), sku.getPrice(), Integer.valueOf(1).equals(promotionType) ? sku.getPromotionPrice() : null,
+                    sku.getStock() == null || sku.getLockStock() == null || sku.getLockStock() < 0
+                            ? null : Math.max(0, sku.getStock() - sku.getLockStock()), sku.getPic(), sku.getSpData());
         }
     }
 

@@ -92,7 +92,7 @@ async def test_refund_flow_interrupts_then_resumes_with_handoff(monkeypatch):
         config,
     )
     assert resumed.get("handoff") == {
-        "orderId": 9, "orderSn": "SN9", "productId": 2, "productName": "Shoe",
+        "orderId": 9, "orderSn": "SN9", "orderItemId": 1, "productId": 2, "productName": "Shoe",
         "quantity": 2, "reason": "尺码不合适",
     }
     assert resumed.get("refund_flow_active") is True
@@ -120,7 +120,7 @@ async def test_refund_flow_cancel_does_not_create_handoff(monkeypatch):
 
     graph = compile_memory_graph()
     config = {"configurable": {"thread_id": "user_1_thread_2"}}
-    state = _initial_state(question="取消退款申请，订单号 SN9", intent="REFUND")
+    state = _initial_state(question="尺码不合适，申请退款，订单号 SN9", intent="REFUND")
 
     result = await graph.ainvoke(state, config)
     assert result.get("__interrupt__")
@@ -128,7 +128,7 @@ async def test_refund_flow_cancel_does_not_create_handoff(monkeypatch):
     resumed = await graph.ainvoke(Command(resume={"decision": "cancelled"}), config)
     assert resumed.get("handoff") is None
     assert resumed.get("refund_flow_active") is False
-    assert "cancelled" in resumed.get("answer", "").lower()
+    assert "已放弃" in resumed.get("answer", "")
 
 
 @pytest.mark.asyncio
@@ -283,7 +283,7 @@ async def test_interrupt_is_detectable_via_checkpoint_state(monkeypatch):
 
     graph = compile_memory_graph()
     config = {"configurable": {"thread_id": "user_1_thread_3"}}
-    state = _initial_state(question="我要退货，订单号 SN9", intent="REFUND")
+    state = _initial_state(question="我要退货，订单号 SN9，因为尺码不合适", intent="REFUND")
 
     async for _ in graph.astream_events(state, config, version="v2"):
         pass

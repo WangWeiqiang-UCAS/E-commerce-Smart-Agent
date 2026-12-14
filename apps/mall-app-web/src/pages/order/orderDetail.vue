@@ -151,6 +151,7 @@ const openOrderSupport = () => {
   window.dispatchEvent(new CustomEvent('mall:support:open', { detail: {
     kind: 'order', orderId: order.value.id, orderSn: order.value.orderSn,
     items: (order.value.orderItemList || []).filter(item => item.productId > 0).map(item => ({
+      orderItemId: item.id, spec: formatProductAttr(item.productAttr),
       productId: item.productId, productName: item.productName, quantity: Math.max(1, item.productQuantity || 1),
     })),
   } }))

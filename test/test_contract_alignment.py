@@ -21,6 +21,15 @@ def test_order_list_contract_matches_java_pagination_and_tool_schema():
     assert tool_schema["tools"]["get_user_orders"]["additionalProperties"] is False
 
 
+def test_refund_contract_binds_line_and_conversation():
+    spec = yaml.safe_load((ROOT / "packages/api-contracts/agent-commerce.openapi.yaml").read_text(encoding="utf-8"))
+    schemas = spec["components"]["schemas"]
+    assert {"orderItemId", "quantity", "threadId"} <= set(schemas["RefundPreviewRequest"]["required"])
+    assert "threadId" in schemas["RefundConfirmRequest"]["required"]
+    assert "get" in spec["paths"]["/agent/commerce/orders/{orderId}/refund-lines"]
+    assert "post" in spec["paths"]["/agent/commerce/actions/refund/result"]
+
+
 def test_every_model_callable_tool_rejects_unknown_arguments():
     tool_schema = json.loads((ROOT / "packages/tool-schemas/commerce-tools.schema.json").read_text(encoding="utf-8"))
     assert all(schema.get("additionalProperties") is False for schema in tool_schema["tools"].values())

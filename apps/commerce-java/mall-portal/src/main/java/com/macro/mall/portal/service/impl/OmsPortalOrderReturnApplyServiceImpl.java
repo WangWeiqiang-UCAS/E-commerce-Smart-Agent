@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 
-import java.math.RoundingMode;
 import java.util.Date;
 import java.util.List;
 
@@ -48,23 +47,23 @@ public class OmsPortalOrderReturnApplyServiceImpl implements OmsPortalOrderRetur
     }
 
     @Override
-    @Transactional(isolation = Isolation.SERIALIZABLE)
-    public Long createAndReturnId(OmsOrderReturnApplyParam returnApply) {
+    public OmsOrderItem eligibleItem(OmsOrderReturnApplyParam returnApply) {
         if (returnApply.getOrderId() == null || returnApply.getProductId() == null
                 || returnApply.getProductCount() == null || returnApply.getProductCount() < 1) {
             Asserts.fail("Invalid return request");
         }
         OmsOrder order = orderMapper.selectByPrimaryKey(returnApply.getOrderId());
-        if (order == null || !memberService.getCurrentMember().getId().equals(order.getMemberId())) {
+        if (order == null || Integer.valueOf(1).equals(order.getDeleteStatus()) || !memberService.getCurrentMember().getId().equals(order.getMemberId())) {
             Asserts.fail("Order not found");
         }
         if (order.getStatus() == null || order.getStatus() < 1 || order.getStatus() > 3) {
             Asserts.fail("Only paid orders can enter after-sales processing");
         }
         OmsOrderItemExample itemExample = new OmsOrderItemExample();
-        itemExample.createCriteria()
+        OmsOrderItemExample.Criteria criteria = itemExample.createCriteria()
                 .andOrderIdEqualTo(order.getId())
                 .andProductIdEqualTo(returnApply.getProductId());
+        if (returnApply.getOrderItemId() != null) criteria.andIdEqualTo(returnApply.getOrderItemId());
         List<OmsOrderItem> orderItems = orderItemMapper.selectByExample(itemExample);
         if (orderItems.size() != 1) {
             Asserts.fail("Order item not found");
@@ -79,12 +78,22 @@ public class OmsPortalOrderReturnApplyServiceImpl implements OmsPortalOrderRetur
                 .andProductIdEqualTo(returnApply.getProductId());
         int alreadyApplied = returnApplyMapper.selectByExample(applyExample).stream()
                 .filter(application -> application.getStatus() == null || application.getStatus() != 3)
+                .filter(application -> application.getOrderItemId() == null
+                        || application.getOrderItemId().equals(orderItem.getId()))
                 .mapToInt(application -> application.getProductCount() == null ? 0 : application.getProductCount())
                 .sum();
         if (alreadyApplied + returnApply.getProductCount() > orderItem.getProductQuantity()) {
             Asserts.fail("Return quantity exceeds remaining eligible quantity");
         }
 
+        return orderItem;
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public Long createAndReturnId(OmsOrderReturnApplyParam returnApply) {
+        OmsOrderItem orderItem = eligibleItem(returnApply);
+        OmsOrder order = orderMapper.selectByPrimaryKey(returnApply.getOrderId());
         OmsOrderReturnApply realApply = new OmsOrderReturnApply();
         BeanUtils.copyProperties(returnApply,realApply);
         // Client URLs are not evidence. Attachment object keys are created by
@@ -92,6 +101,7 @@ public class OmsPortalOrderReturnApplyServiceImpl implements OmsPortalOrderRetur
         // has a durable ID.
         realApply.setProofPics(null);
         // Authoritative order and product data always comes from the commerce database.
+        realApply.setOrderItemId(orderItem.getId());
         realApply.setOrderSn(order.getOrderSn());
         realApply.setMemberUsername(memberService.getCurrentMember().getUsername());
         realApply.setProductPic(orderItem.getProductPic());
@@ -99,8 +109,7 @@ public class OmsPortalOrderReturnApplyServiceImpl implements OmsPortalOrderRetur
         realApply.setProductBrand(orderItem.getProductBrand());
         realApply.setProductAttr(orderItem.getProductAttr());
         realApply.setProductPrice(orderItem.getProductPrice());
-        realApply.setProductRealPrice(orderItem.getRealAmount()
-                .divide(java.math.BigDecimal.valueOf(orderItem.getProductQuantity()), 2, RoundingMode.DOWN));
+        realApply.setProductRealPrice(orderItem.getRealAmount());
         realApply.setReturnAmount(realApply.getProductRealPrice()
                 .multiply(java.math.BigDecimal.valueOf(returnApply.getProductCount())));
         realApply.setCreateTime(new Date());

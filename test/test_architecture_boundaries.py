@@ -41,5 +41,5 @@ def test_desk_keeps_agent_suggestions_as_human_submitted_drafts():
     source = (ROOT / "apps/agent-desk-ts/src/app/page.tsx").read_text(encoding="utf-8")
 
     assert 'message.sender_type === "agent"' in source
-    assert "Use as editable reply" in source
-    assert "Review and submit this reply yourself." in source
+    assert "用作回复草稿" in source
+    assert "请先核对草稿，再手动发送。" in source

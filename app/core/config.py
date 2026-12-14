@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # LLM call budget. Failures should degrade to order cards, FAQ search, or
     # handoff rather than blocking the commerce checkout path.
     LLM_TIMEOUT_SECONDS: float = 60.0
+    SUPPORT_CARDS_ENABLED: bool = True
+    SUPPORT_REFUND_DRAFTS_ENABLED: bool = True
+    SUPPORT_FOLLOWUPS_ENABLED: bool = True
     HUMAN_HANDOFF_TIMEOUT_SECONDS: int = Field(default=120, gt=0)
     # RabbitMQ domain-event inbox. Empty disables the standalone consumer.
     RABBITMQ_URL: str = ""

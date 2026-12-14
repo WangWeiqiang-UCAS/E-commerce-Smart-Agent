@@ -1,5 +1,6 @@
 package com.macro.mall.portal.service;
 
+import com.macro.mall.model.OmsOrderItem;
 import com.macro.mall.portal.domain.OmsOrderReturnApplyParam;
 
 /**
@@ -8,8 +9,10 @@ import com.macro.mall.portal.domain.OmsOrderReturnApplyParam;
  */
 public interface OmsPortalOrderReturnApplyService {
     /**
-     * 提交申请
+     * 校验会员、订单、商品行与可退数量
      */
+    OmsOrderItem eligibleItem(OmsOrderReturnApplyParam request);
+
     int create(OmsOrderReturnApplyParam returnApply);
 
     /**

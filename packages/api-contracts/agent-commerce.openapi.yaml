@@ -131,6 +131,47 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommonResultAfterSaleStatus' }
         '404': { description: Not found or not owned by the customer }
+  /agent/commerce/orders/{orderId}/refund-lines:
+    get:
+      operationId: getRefundLines
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: Remaining eligible quantities for the authenticated member
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  message: { type: string }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [orderItemId, remaining]
+                      properties:
+                        orderItemId: { type: integer, format: int64 }
+                        remaining: { type: integer, minimum: 0 }
+  /agent/commerce/actions/refund/result:
+    post:
+      operationId: lookupRefundResult
+      summary: Read the original confirmation result without creating an application
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundConfirmRequest' }
+      responses:
+        '200':
+          description: Member and session scoped result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommonResultRefundConfirm' }
   /agent/commerce/actions/refund/preview:
     post:
       operationId: previewRefund
@@ -342,13 +383,15 @@ components:
               skuCode: { type: string }
               price: { type: number }
               promotionPrice: { type: number }
-              stock: { type: integer, minimum: 0 }
+              stock: { type: [integer, 'null'], minimum: 0 }
               pic: { type: string }
               attributes: { type: string }
     RefundPreviewRequest:
       type: object
-      required: [orderId, productId, quantity, reason, agentTraceId]
+      required: [threadId, orderId, orderItemId, productId, quantity, reason, agentTraceId]
       properties:
+        threadId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+        orderItemId: { type: integer, format: int64, minimum: 1 }
         orderId: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
         quantity: { type: integer, minimum: 1, maximum: 999 }
@@ -361,11 +404,12 @@ components:
         actionToken: { type: string }
         previewHash: { type: string }
         expiresAt: { type: string, format: date-time }
-        amount: { type: string, pattern: '^\\d+\\.\\d{2}$' }
+        amount: { type: number, minimum: 0 }
     RefundConfirmRequest:
       type: object
-      required: [actionToken, idempotencyKey, previewHash, agentTraceId, confirmedAt]
+      required: [threadId, actionToken, idempotencyKey, previewHash, agentTraceId, confirmedAt]
       properties:
+        threadId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
         actionToken: { type: string }
         idempotencyKey: { type: string, format: uuid }
         previewHash: { type: string }

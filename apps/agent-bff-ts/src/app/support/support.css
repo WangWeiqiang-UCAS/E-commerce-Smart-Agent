@@ -58,3 +58,10 @@ input { min-width: 0; border: 1px solid #bccdc3; padding: 8px; border-radius: 7p
   .conversation, .tools { padding: 10px 14px; }
   footer { padding: 6px 10px; }
 }
+
+.message .tool-card { margin-top: 4px; border-radius: 3px 14px 14px; padding: 12px 14px; }
+.message .tool-card strong { display:block; color:#185148; line-height:1.55; }
+.message .tool-card p { display:block; padding:0; margin:7px 0 0; border:0; line-height:1.7; }
+.message .tool-card a { display:inline-block; color:#21524b; margin:8px 14px 0 0; text-decoration:underline; text-underline-offset:3px; }
+.tool-card select { display:block; padding:8px; width:100%; margin:6px 0; border:1px solid #abc3b9; border-radius:8px; font:inherit; }
+.message small { display:block; color:#546f67; margin:5px 0; }

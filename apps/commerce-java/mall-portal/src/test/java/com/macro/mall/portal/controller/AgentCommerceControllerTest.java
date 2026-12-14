@@ -43,7 +43,7 @@ class AgentCommerceControllerTest {
 
     @Test
     void previewDelegatesWithoutChangingOrderState() {
-        AgentRefundAction.PreviewRequest request = new AgentRefundAction.PreviewRequest(1L, 2L, 1, "damaged", "a3e2394e-159c-4b60-88b1-d2a8a78a8d72");
+        AgentRefundAction.PreviewRequest request = new AgentRefundAction.PreviewRequest("test-thread", 1L, 2L, 3L, 1, "damaged", "a3e2394e-159c-4b60-88b1-d2a8a78a8d72");
         AgentRefundAction.PreviewResponse preview = new AgentRefundAction.PreviewResponse("token", "a".repeat(64), new BigDecimal("12.34"), Instant.now());
         when(refundActionService.preview(any())).thenReturn(preview);
 

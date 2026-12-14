@@ -409,7 +409,7 @@ const memberStore = useMemberStore()
 
 const openProductSupport = () => {
   if (!product.value.id) return
-  window.dispatchEvent(new CustomEvent('mall:support:open', { detail: { kind: 'product', productId: product.value.id } }))
+  window.dispatchEvent(new CustomEvent('mall:support:open', { detail: { kind: 'product', productId: product.value.id, skuId: getSkuStock()?.id, specLabel: specSelected.value.map(s => s.name).join(" / "), productName: product.value.name } }))
 }
 
 // ===== 数据加载 =====
@@ -645,6 +645,11 @@ const initProductCollection = async () => {
 // 规格改变时更新商品信息
 const changeSpecInfo = () => {
   const skuStock = getSkuStock()
+  // #ifdef H5
+  window.dispatchEvent(new CustomEvent('mall:support:sku', { detail: {
+    kind: 'product', productId: product.value.id, skuId: skuStock?.id, specLabel: specSelected.value.map(s => s.name).join(" / "), productName: product.value.name,
+  } }))
+  // #endif
   if (skuStock) {
     product.value.originalPrice = skuStock.price
     if (product.value.promotionType === 1) {
@@ -674,7 +679,7 @@ const getSkuStock = (): PmsSkuStock | null => {
       }
     }
 
-    if (correctCount === specSelected.value.length) {
+    if (correctCount > 0 && correctCount === specSelected.value.length && correctCount === availAbleSpecSet.size) {
       return sku
     }
   }

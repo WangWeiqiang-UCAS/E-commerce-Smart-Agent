@@ -33,6 +33,7 @@ class ThreadSummary(BaseModel):
     last_content: Optional[Dict[str, Any]] = None
     mode: str = ThreadMode.AGENT.value
     assigned_admin_id: Optional[int] = None
+    waiting_since: Optional[str] = None
     expires_at: Optional[str] = None
 
 
@@ -114,7 +115,7 @@ async def _record_system_event(session, thread_id: str, admin_id: int, message: 
 
 async def _require_human_owner(session, thread_id: str, admin_id: int) -> ThreadAssignment:
     assignment = (await session.exec(
-        select(ThreadAssignment).where(ThreadAssignment.thread_id == thread_id)
+        select(ThreadAssignment).where(ThreadAssignment.thread_id == thread_id).with_for_update()
     )).first()
     if not assignment or assignment.mode != ThreadMode.HUMAN or assignment.assigned_admin_id != admin_id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Take over this thread before changing its handling")
@@ -124,6 +125,7 @@ async def _require_human_owner(session, thread_id: str, admin_id: int) -> Thread
 @router.get("/threads", response_model=list[ThreadSummary])
 async def list_threads(admin_id: int = Depends(get_admin_user_id)):
     """Recent conversation threads and their latest message snippet."""
+    from app.services.handoff import desk_presence
     async with async_session_maker() as session:
         rows = (await session.exec(
             select(
@@ -145,7 +147,10 @@ async def list_threads(admin_id: int = Depends(get_admin_user_id)):
                 .order_by(desc(MessageCard.created_at))
                 .limit(1)
             )).first()
+            assignment = assignments.get(thread_id)
+            waiting = assignment and assignment.mode == ThreadMode.PENDING_HUMAN
             summaries.append(ThreadSummary(
+                waiting_since=assignment.updated_at.replace(tzinfo=timezone.utc).isoformat() if waiting else None,
                 thread_id=thread_id,
                 message_count=int(count),
                 last_message_at=last_at.isoformat(),
@@ -155,6 +160,9 @@ async def list_threads(admin_id: int = Depends(get_admin_user_id)):
                 assigned_admin_id=assignments[thread_id].assigned_admin_id if thread_id in assignments else None,
                 expires_at=status_payload(assignments.get(thread_id)).get("expires_at"),
             ))
+    await desk_presence(admin_id, busy=any(
+        row.mode == ThreadMode.HUMAN and row.assigned_admin_id == admin_id for row in assignment_rows
+    ))
     return summaries
 
 
@@ -207,7 +215,7 @@ async def takeover_thread(
         assignment.assigned_admin_id = admin_id
         assignment.reason = request.reason
         assignment.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        await _record_system_event(session, thread_id, admin_id, "A human support agent has taken over this conversation.", "human_takeover")
+        await _record_system_event(session, thread_id, admin_id, "人工客服已接入，请继续说明您的问题。", "human_takeover")
         try:
             await session.commit()
         except IntegrityError as exc:
@@ -225,7 +233,7 @@ async def return_thread_to_agent(thread_id: str, admin_id: int = Depends(get_adm
     """Return a conversation to the Agent after the current human owner releases it."""
     async with async_session_maker() as session:
         assignment = (await session.exec(
-            select(ThreadAssignment).where(ThreadAssignment.thread_id == thread_id)
+            select(ThreadAssignment).where(ThreadAssignment.thread_id == thread_id).with_for_update()
         )).first()
         if not assignment or assignment.mode != ThreadMode.HUMAN:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Thread is not currently human-owned")
@@ -235,7 +243,7 @@ async def return_thread_to_agent(thread_id: str, admin_id: int = Depends(get_adm
         assignment.assigned_admin_id = None
         assignment.reason = None
         assignment.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        await _record_system_event(session, thread_id, admin_id, "This conversation has been returned to the Agent.", "returned_to_agent")
+        await _record_system_event(session, thread_id, admin_id, "本次人工接待已结束，您可以继续咨询智能客服。", "returned_to_agent")
         await session.commit()
         await session.refresh(assignment)
         return _assignment_response(assignment)
@@ -314,7 +322,7 @@ async def transfer_thread(
         assignment.reason = request.reason
         assignment.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await _record_system_event(session, thread_id, admin_id,
-                                   "This conversation was transferred to another support administrator.",
+                                   "已转交给其他坐席继续处理。",
                                    "human_transfer")
         await session.commit()
         await session.refresh(assignment)

@@ -1,0 +1,24 @@
+* {box-sizing:border-box}
+body {margin:0; font:15px/1.6 system-ui,sans-serif; color:#183c35; background:#f3f7f6}
+main {max-width:1340px; margin:auto; padding:24px; display:grid; grid-template-columns: minmax(290px, 34%) 1fr; gap:20px; align-items:start}
+h1, main>form, [role=alert] {grid-column:1/-1}
+h1, h2 {margin:0 0 12px}
+h1 {font-size:25px}
+h2 {font-size:19px}
+section, form, article {background:white; padding:18px; border:1px solid #d8e5df; border-radius:14px; min-width:0}
+section {max-height:calc(100vh - 124px); overflow:auto}
+main>form {width:min(420px,100%); margin:9vh auto}
+button, input, select, textarea {font:inherit; padding:9px 12px; border-radius:8px; border:1px solid #c8d9d0}
+button {cursor:pointer; background:#21524b; color:white; margin:6px 6px 6px 0}
+button:hover {background:#33796d}
+input, textarea, select {width:100%; margin:6px 0 14px}
+ul {padding:0; list-style:none}
+li button {background:#f2f7f4; color:inherit; text-align:left; width:100%}
+li button:hover {background:#d9ebe3}
+article, aside, form {margin:12px 0; overflow-wrap:anywhere}
+aside, article[data-sender=user] {padding:14px; background:#edf8f3}
+article[data-sender=internal] {background:#fff5dc; border-color:#eed695}
+time, [role=status], small {font-size:13px; color:#52736a}
+[role=alert] {color:#ac321e}
+p {white-space:pre-wrap; margin:5px 0}
+@media(max-width:760px){main{grid-template-columns:1fr; padding:10px}section:first-of-type{max-height:35vh}}

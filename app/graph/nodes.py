@@ -18,6 +18,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, SecretStr
 from sqlmodel import select
 
+from app.graph.storefront import labels, product_reply
 from app.core.agent_context import commerce_access_token, trace_id
 from app.core.config import settings
 from app.core.database import async_session_maker
@@ -29,8 +30,7 @@ from app.services.commerce_client import CommerceAPIError, CommerceClient
 
 SIMILARITY_THRESHOLD = 0.5
 NO_VERIFIED_EVIDENCE_ANSWER = (
-    "I do not have verified information for that request. Please provide an order, "
-    "after-sales, or product reference, or ask a support agent for help."
+    "暂时无法核实这个问题。请从商品或订单详情页发起咨询，或联系人工客服。"
 )
 
 
@@ -106,6 +106,7 @@ def product_detail_projection(payload: dict) -> Optional[dict]:
             {
                 "id": sku.get("id"),
                 "skuCode": sku.get("skuCode"),
+                **({"spec": spec} if (spec := labels(sku.get("attributes"))) else {}),
                 "price": sku.get("price"),
                 "promotionPrice": sku.get("promotionPrice"),
                 "stock": sku.get("stock"),
@@ -130,17 +131,25 @@ def after_sale_projection(payload: dict) -> dict:
 
 
 def extract_quantity(question: str) -> int:
-    match = re.search(r"(\d{1,3})\s*件", question)
+    quantities = re.findall(r"[\d零一二两三四五六七八九十百.]+\s*件", question)
+    if len(quantities) > 1 or any(re.search(r"[零十百.]", value) for value in quantities):
+        return 0
+    chinese = re.search(r"(?<![十百])([一二两三四五六七八九])\s*件", question)
+    if chinese:
+        return "一二三四五六七八九".index(chinese[1].replace("两", "二")) + 1
+    match = re.search(r"(\d+)\s*件", question)
     if not match:
         return 1
-    return min(max(int(match.group(1)), 1), 999)
+    return int(match.group(1)) if len(match.group(1)) <= 3 else 0
 
 
 def extract_reason(question: str) -> str:
     match = re.search(r"(?:因为|由于|理由是)[：:\s]*(.{2,80})", question)
     if match:
         return match.group(1).strip()
-    return "Customer requested a refund through the agent chat."
+    text = re.sub(r"(?:订单号?\s*[:：]?\s*)?(?:SN\d+|\[(?:ID|PAYMENT)_REDACTED\])", "", redact_pii(question), flags=re.I)
+    text = re.sub(r"(?:麻烦|请|帮我|我要|我想|申请|办理|一下|给我|退货退款|退款|退货|退|[\d一二两三四五六七八九]+件)", "", text)
+    return text.strip(" ，。！？,.!?")[:200]
 
 
 async def retrieve(state: AgentState) -> dict:
@@ -175,6 +184,8 @@ async def retrieve(state: AgentState) -> dict:
 
 
 async def generate(state: AgentState) -> dict:
+    if state.get("answer") and not state.get("after_sale_data"):
+        return {"answer": state["answer"]}
     evidence_parts = list(state.get("context", []))
     if state.get("order_data"):
         order = state["order_data"] or {}
@@ -305,6 +316,16 @@ async def intent_router(state: AgentState) -> dict:
                 re.fullmatch(r"(?:订单(?:号)?[：:\s]*)?(?:SN\d+|\[ID_REDACTED\]|\[PAYMENT_REDACTED\]|\d+)[。\s]*",
                              state["question"].strip(), re.I))):
         return {"intent": "ORDER"}
+    page = state.get("page_context") or {}
+    question = state["question"]
+    if state.get("order_reference_digest") and re.search(r"订单|物流|发货|到哪|查询", question) and not re.search(r"退款|退货", question):
+        return {"intent": "ORDER"}
+    if page.get("kind") == "order" and re.search(r"帮我退|申请退款|我要退|退[一二两三0-9]+件", question) and not re.search(r"如何|怎么|规则|政策|不要", question):
+        return {"intent": "REFUND"}
+    if page.get("kind") == "order" and re.search(r"发货了吗|物流|快递|订单到哪", question):
+        return {"intent": "ORDER"}
+    if page.get("kind") == "product" and re.search(r"价格|多少钱|库存|有货|规格", question) and not state.get("order_reference_digest"):
+        return {"intent": "GUIDE"}
     classifier = llm.with_structured_output(IntentDecision)
     try:
         decision = await classifier.ainvoke([
@@ -332,6 +353,22 @@ async def intent_router(state: AgentState) -> dict:
         return {"intent": "OTHER"}
 
 
+async def _find_member_order(commerce: CommerceClient, orders: list[dict], reference: str) -> dict | None:
+    page = 1
+    seen = set()
+    while True:
+        for row in orders:
+            number = row.get("orderSn")
+            if number and reference_digest(str(number)) == reference:
+                return row
+        marker = tuple(row.get("orderSn") for row in orders)
+        if len(orders) < 50 or marker in seen:
+            return None
+        seen.add(marker)
+        page += 1
+        orders = await commerce.get_orders(page_num=page)
+
+
 async def query_order(state: AgentState) -> dict:
     page_context = state.get("page_context") or {}
     reference = state.get("order_reference_digest") or requested_reference(state["question"])
@@ -347,13 +384,7 @@ async def query_order(state: AgentState) -> dict:
             orders = await commerce.get_orders()
             sources.append("get_user_orders")
             if reference:
-                page = 1
-                while True:
-                    order = next((row for row in orders if reference_digest(str(row.get("orderSn"))) == reference), None)
-                    if order or len(orders) < 50:
-                        break
-                    page += 1
-                    orders = await commerce.get_orders(page_num=page)
+                order = await _find_member_order(commerce, orders, reference)
                 if not order:
                     return {"answer": "在您的账户中没有查到这个订单号，请核对后再试。"}
             elif not orders:
@@ -411,17 +442,22 @@ async def guide(state: AgentState) -> dict:
             detail = product_detail_projection(
                 await _commerce_client().get_product_detail(product_id)
             )
-        except CommerceAPIError as exc:
-            return {"product_detail": None, "context": [str(exc)]}
+        except CommerceAPIError:
+            return {"product_detail": None, "answer": "暂时无法获取商品信息，请稍后再试。"}
         if detail is None:
-            return {"product_detail": None, "context": ["Commerce returned an invalid product detail."]}
+            return {"product_detail": None, "answer": "暂时无法确认商品规格，请稍后再试。"}
+        if detail["product"]["id"] != product_id:
+            return {"answer": "商品已变更，请刷新商品详情。"}
+        if page_context.get("kind") == "product" or re.search(r"价格|多少钱|库存|有货|规格", state["question"]):
+            answer, card = product_reply(detail, state["question"], page_context.get("sku_id"))
+            return {"product_detail": detail, "products": [], "answer": answer, "product_card": card}
         return {"product_detail": detail, "products": []}
 
     query = redact_pii(state["question"]).strip()[:200]
     try:
         products = await _commerce_client().search_products(query)
-    except CommerceAPIError as exc:
-        return {"products": [], "context": [str(exc)]}
+    except CommerceAPIError:
+        return {"products": [], "answer": "商品查询暂时不可用，请稍后重试。"}
     projected = [product_projection(product) for product in products if isinstance(product, dict)]
     if not projected:
         return {"products": [], "context": ["No products matched the search from commerce."]}
@@ -461,34 +497,54 @@ async def handle_after_sale(state: AgentState) -> dict:
     confirmation (LangGraph ``interrupt``). Only after ``confirmed`` resumes the
     node emit a handoff payload; the BFF then drives Java preview/confirm.
     """
+    if re.search(r"取消退款|撤销退款|不要退|不想退|不用退", state["question"]):
+        return {"answer": "未发起新申请。已提交的申请请在售后详情中查看或联系人工客服处理。", "refund_flow_active": False}
     status = await after_sale_status(state)
     if status:
         return {"after_sale_data": status}
 
-    order_ref = re.search(r"SN\d+", state["question"].upper())
-    if not order_ref:
-        return {
-            "answer": "Please provide the order number and select the item to return before requesting a preview.",
-            "refund_flow_active": False,
-        }
+    from app.core.config import settings
+    if not settings.SUPPORT_REFUND_DRAFTS_ENABLED:
+        return {"answer": "请打开订单服务，选择商品和数量后预览退款。", "refund_flow_active": False}
+    reference = state.get("order_reference_digest") or requested_reference(state["question"])
+    page = state.get("page_context") or {}
     try:
-        orders = await _commerce_client().get_orders()
-    except CommerceAPIError as exc:
-        return {"answer": str(exc), "refund_flow_active": False}
-    order = next((item for item in orders if item.get("orderSn") == order_ref.group()), None)
+        commerce = _commerce_client()
+        if reference:
+            orders = await commerce.get_orders()
+            order = await _find_member_order(commerce, orders, reference)
+        elif page.get("kind") == "order":
+            order = await commerce.get_order(page["order_id"])
+        else:
+            return {"answer": "请从要退款的订单详情页发起咨询。", "refund_flow_active": False}
+    except CommerceAPIError:
+        order = None
     if not order:
-        return {"answer": "The commerce service did not return that order.", "refund_flow_active": False}
+        return {"answer": "未找到可查询的订单，请从我的订单中选择。", "refund_flow_active": False}
 
     items = [item for item in order.get("orderItemList", []) if isinstance(item, dict)]
     if not items:
-        return {"answer": "The order has no returnable items.", "refund_flow_active": False}
-    item = items[0]
-    quantity = min(extract_quantity(state["question"]), int(item.get("productQuantity") or 1))
+        return {"answer": "这笔订单暂无可退商品。", "refund_flow_active": False}
+    if len(items) != 1:
+        return {"answer": "这笔订单有多件商品，请在订单服务中选择要退的商品、规格和数量。", "refund_flow_active": False}
+    item, = items
+    if not item.get("id"):
+        return {"answer": "暂时无法核对订单明细，请在订单服务中重新选择商品。", "refund_flow_active": False}
+    purchased = int(item.get("productQuantity") or 0)
+    question = state["question"]
+    if purchased > 1 and not re.search(r"[0-9一二两三四五六七八九]\s*件", question):
+        return {"answer": "请说明要退几件，或在订单服务中选择数量。", "refund_flow_active": False}
+    quantity = extract_quantity(question)
+    if quantity < 1 or quantity > purchased:
+        return {"answer": "退款数量不在购买范围内，请核对数量。", "refund_flow_active": False}
     reason = extract_reason(state["question"])
+    if len(reason) < 2:
+        return {"answer": "请说明退款原因和数量，例如“颜色拍错了，退一件”。", "refund_flow_active": False}
 
     draft = {
         "orderId": order.get("id"),
         "orderSn": order.get("orderSn"),
+        "orderItemId": item["id"],
         "productId": item.get("productId"),
         "productName": item.get("productName"),
         "quantity": quantity,
@@ -504,13 +560,9 @@ async def handle_after_sale(state: AgentState) -> dict:
         "requires_human_approval": False,
     })
     if not isinstance(confirmation, dict) or confirmation.get("decision") != "confirmed":
-        return {"answer": "The refund request was cancelled.", "refund_flow_active": False}
+        return {"answer": "已放弃本次退款草稿。", "refund_flow_active": False}
     return {
         "handoff": draft,
-        "answer": (
-            f"A refund preview is ready for order {draft['orderSn']} "
-            f"({draft['productName']} x{draft['quantity']}). Confirm the refund preview in the "
-            "customer support widget to submit an after-sales request."
-        ),
+        "answer": "已整理退款信息，请核对商品、数量和退款原因，再预览退款金额。尚未提交申请。",
         "refund_flow_active": True,
     }
