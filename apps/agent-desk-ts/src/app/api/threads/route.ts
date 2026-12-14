@@ -9,9 +9,11 @@ export async function GET(request: NextRequest) {
       headers: { Authorization: `Bearer ${token}`, "X-BFF-Secret": process.env.BFF_TO_AGENT_SHARED_SECRET ?? "" },
       cache: "no-store"
     });
-    if (!response.ok) return unauthorized();
+    if (response.status === 401 || response.status === 403) return unauthorized();
+    if (!response.ok) return Response.json({ error: "queue_unavailable" }, { status: 502 });
     return Response.json(await response.json());
-  } catch {
-    return unauthorized();
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthenticated session") return unauthorized();
+    return Response.json({ error: "queue_unavailable" }, { status: 503 });
   }
 }

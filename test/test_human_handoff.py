@@ -121,6 +121,30 @@ async def test_human_owner_can_transfer_to_active_administrator_with_audit_event
     assert transfer_session.added[-1].content["event"] == "human_transfer"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operator, owns", [(9, True), (10, False)])
+async def test_queue_flags_only_current_owner_and_hides_note_preview(monkeypatch, operator, owns):
+    from types import SimpleNamespace
+    from app.api.v1 import admin
+    from app.services import handoff
+
+    row = ThreadAssignment(thread_id="1_demo", mode=ThreadMode.HUMAN, assigned_admin_id=9)
+    now = handoff.utc_now()
+    note = SimpleNamespace(sender_type="internal", content={"message": "internal only"})
+    session = _Session(None)
+    session.exec = AsyncMock(side_effect=[
+        SimpleNamespace(all=lambda: [("1_demo", 1, now)]),
+        SimpleNamespace(all=lambda: [row]),
+        _Result(note),
+    ])
+    monkeypatch.setattr(admin, "async_session_maker", lambda: session)
+    monkeypatch.setattr(handoff, "desk_presence", AsyncMock())
+    summary, = await admin.list_threads(operator)
+    assert summary.assigned_to_me is owns
+    assert summary.last_content is None
+    assert summary.last_message_at.endswith("+00:00")
+
+
 def test_customer_history_excludes_internal_notes():
     source = (chat.__file__ and open(chat.__file__, encoding="utf-8").read())
 
